@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.4.0
+// @version      2.5.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -28,7 +28,7 @@
 //   becomes the settled one.
 // - A cancelled hold (VOID) keeps only its fees; a failed payment has no rows.
 // - Top-ups are matched to the transfer from your Superwallet wallet; missing ones are added.
-// - Superwallet's bank holds extra money while payments are pending, and that hold never appears
+// - Superwallet's bank can hold money back (e.g. a deposit retention), and that hold never appears
 //   in its transaction list. So the sync keeps one "bank hold" row: Superwallet's balance minus
 //   everything else. Your card balance in Ledger then always equals Superwallet's, and the row
 //   disappears once the hold is released. It's dated at the first Superwallet card transaction and
@@ -46,6 +46,8 @@
   const SUPABASE_KEY = 'sb_publishable_pr20nDp1uX5ubtAF1J6Yjg_a1faSqWB';
   const HOLD_INFO = 'superwallet:hold';
   const FEE_CATEGORY = 'Banking Charges';
+  // Top-ups Superwallet lists that never reached the card's balance (support confirmed), so not synced.
+  const IGNORED_DEPOSITS = new Set(['CD20261001210571240046489600065']);
   const DOLLARS = ['USDT', 'USDC', 'BUSD', 'DAI', 'FDUSD', 'TUSD', 'USDP'];
   const BSC_RPC = 'https://bsc-dataseed.bnbchain.org';
   // Dollar tokens on BNB Chain, checked for the wallet balance even when no transfer of them is loaded.
@@ -196,7 +198,7 @@
     // Top-ups into the card.
     const used = new Set();
     for (const d of sw.deposits.values()) {
-      if (d.status !== 'SUCCESS') continue;
+      if (d.status !== 'SUCCESS' || IGNORED_DEPOSITS.has(d.orderNo)) continue;
       const amt = cents(d.receivedAmount);
       const m = /^dep-\d+-0*(\d+)$/.exec(d.merchantOrderNo || '');
       const hash = m && sw.onchain.get(m[1]) && sw.onchain.get(m[1]).reportedTxHash;
@@ -241,7 +243,7 @@
       balance = { superwallet: sw.balance.cents, records: ledgerCents, gap };
       holdRows.slice(1).forEach(r => drop(r, 'duplicate hold row'));
       const memo = gap < 0
-        ? 'Bank hold while payments are pending (released when they settle)'
+        ? 'Held back by the card bank (e.g. a deposit retention); not in Superwallet transactions'
         : 'Superwallet shows more than its transactions add up to';
       if (gap === 0) { if (holdRows[0]) drop(holdRows[0], 'hold released'); }
       else if (!holdRows[0]) insert({ amount_cents: gap, date: holdDate, info: HOLD_INFO, memo, category_id: feeCat || null, tags: ['pending'] }, 'difference to Superwallet\'s balance');
@@ -610,7 +612,7 @@
       const b = result.balance;
       const card = section(ledger.account.name, ledger.card, result, b ? [
         ['Superwallet balance', b.superwallet], ['Ledger, from transactions', b.records],
-        [b.gap < 0 ? 'Bank hold (pending payments)' : 'Difference', b.gap]] : []);
+        [b.gap < 0 ? 'Bank hold' : 'Difference', b.gap]] : []);
       const wb = walletResult && walletResult.balance;
       const wallet = walletResult ? section(ledger.walletAccount ? ledger.walletAccount.name : 'Wallet', ledger.wallet, walletResult, wb ? [
         ['On BNB Chain', wb.chain], ['Ledger after sync', wb.ledger]] : []) : '';
