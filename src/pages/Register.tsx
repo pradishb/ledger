@@ -12,6 +12,7 @@ import { amountFor, balColor, describeTxn, needsCategory, sortTxnsAsc } from '..
 import { fdate, rangeDates } from '../lib/dates';
 import { errorMessage } from '../lib/format';
 import { ACCOUNT_TYPES, PAYMENTS, type Txn } from '../lib/types';
+import { SearchSelect, catOpts, payeeOpts } from '../components/SearchSelect';
 
 const tagText = (t: Txn) => t.tags.map(x => '#' + x).join(' ');
 // One shared collator: localeCompare with options builds a new one on every comparison.
@@ -197,10 +198,8 @@ export function Register() {
     if (!confirm(`Delete ${sel.length} transaction${sel.length === 1 ? '' : 's'}?`)) return;
     act(() => delM.mutateAsync(sel.map(t => t.id)), sel, 'Deleted', true);
   }
-  const catOpts = (type: 'exp' | 'inc') => idx.tops.filter(c => c.type === type).flatMap(c => [
-    <option key={c.id} value={c.id}>{c.name}</option>,
-    ...idx.subsOf(c.id).map(s => <option key={s.id} value={s.id}>{'\u00a0\u00a0\u00a0\u00a0' + s.name}</option>),
-  ]);
+  const allCats = [...catOpts(idx, 'exp', 'Expense'), ...catOpts(idx, 'inc', 'Income')];
+  const payees = payeeOpts(data.payees);
 
   const filters = <>
     <Input type="search" className="h-7 w-60 max-[761px]:h-9" value={q} onChange={e => setQ(e.target.value)} placeholder="Search payee, memo, category, amount" aria-label="Search" />
@@ -209,28 +208,21 @@ export function Register() {
         setRange(r);
         setParams(prev => { const n = new URLSearchParams(prev); n.delete('from'); n.delete('to'); return n; }, { replace: true });
       }} />
-    <select className="select" value={A > 0 ? A : ''} onChange={e => setParam('account', e.target.value)} aria-label="Account">
-      <option value="">All accounts</option>
-      {shownAccounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-      {hiddenAccounts.length > 0 && <optgroup label="Hidden">{hiddenAccounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup>}
-    </select>
+    <SearchSelect value={A > 0 ? String(A) : ''} onChange={v => setParam('account', v)} ariaLabel="Account" options={[
+      { value: '', label: 'All accounts' },
+      ...shownAccounts.map(a => ({ value: String(a.id), label: a.name })),
+      ...hiddenAccounts.map(a => ({ value: String(a.id), label: a.name, group: 'Hidden' })),
+    ]} />
     <select className="select" value={K} onChange={e => setParam('kind', e.target.value)} aria-label="Type">
       <option value="">All types</option>
       <option value="exp">Expenses</option>
       <option value="inc">Income</option>
       <option value="xfer">Transfers</option>
     </select>
-    <select className="select" value={C < 0 ? 'none' : C || ''} onChange={e => setParam('category', e.target.value)} aria-label="Category">
-      <option value="">All categories</option>
-      <option value="none">Missing category</option>
-      <optgroup label="Expense">{catOpts('exp')}</optgroup>
-      <optgroup label="Income">{catOpts('inc')}</optgroup>
-    </select>
-    <select className="select" value={P >= 0 ? P : ''} onChange={e => setParam('payee', e.target.value)} aria-label="Payee">
-      <option value="">All payees</option>
-      <option value="0">— No payee —</option>
-      {[...data.payees].sort((x, y) => x.name.localeCompare(y.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select>
+    <SearchSelect value={C < 0 ? 'none' : C ? String(C) : ''} onChange={v => setParam('category', v)} ariaLabel="Category"
+      options={[{ value: '', label: 'All categories' }, { value: 'none', label: 'Missing category' }, ...allCats]} />
+    <SearchSelect value={P >= 0 ? String(P) : ''} onChange={v => setParam('payee', v)} ariaLabel="Payee"
+      options={[{ value: '', label: 'All payees' }, { value: '0', label: '— No payee —' }, ...payees]} />
     {anyFilter && (
       <Button variant="link" size="sm" className="h-auto px-0" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</Button>
     )}
@@ -255,16 +247,9 @@ export function Register() {
             {sel.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 border-b bg-primary/10 px-3.5 py-2 text-[12.5px]" role="toolbar" aria-label="Bulk edit">
                 <b>{sel.length} selected</b>
-                <select className="select" value="" disabled={!online || busy} aria-label="Set category" onChange={e => e.target.value && setCategory(+e.target.value)}>
-                  <option value="">Category…</option>
-                  <optgroup label="Expense">{catOpts('exp')}</optgroup>
-                  <optgroup label="Income">{catOpts('inc')}</optgroup>
-                </select>
-                <select className="select" value="" disabled={!online || busy} aria-label="Set payee" onChange={e => e.target.value && setPayee(+e.target.value)}>
-                  <option value="">Payee…</option>
-                  <option value="0">— No payee —</option>
-                  {[...data.payees].sort((x, y) => x.name.localeCompare(y.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <SearchSelect value="" placeholder="Category…" disabled={!online || busy} ariaLabel="Set category" onChange={v => v && setCategory(+v)} options={allCats} />
+                <SearchSelect value="" placeholder="Payee…" disabled={!online || busy} ariaLabel="Set payee" onChange={v => v && setPayee(+v)}
+                  options={[{ value: '0', label: '— No payee —' }, ...payees]} />
                 <select className="select" value="" disabled={!online || busy} aria-label="Set payment" onChange={e => e.target.value && setPayment(e.target.value)}>
                   <option value="">Payment…</option>
                   {PAYMENTS.map(p => <option key={p} value={p}>{p}</option>)}

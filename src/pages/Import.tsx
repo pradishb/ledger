@@ -12,6 +12,7 @@ import type { Txn } from '../lib/types';
 import { UploadIcon } from 'lucide-react';
 import { Dropzone, DropzoneContent, DropzoneEmptyState } from '@/components/kibo-ui/dropzone';
 import { readStatement, type Statement, type StatementRow } from '../lib/statement';
+import { SearchSelect, catOpts, payeeOpts, type Opt } from '../components/SearchSelect';
 
 /** One entry from an export, whatever its source. */
 interface Item {
@@ -227,29 +228,13 @@ function splitFee(total: number, pct: number) {
   return { base, fee: total - base };
 }
 
-function whatOptions(idx: Index, accounts: { id: number; name: string }[], type: 'inc' | 'exp') {
-  return (
-    <>
-      <option value="">Choose…</option>
-      <optgroup label={type === 'inc' ? 'Income' : 'Expense'}>
-        {idx.tops.filter(c => c.type === type).flatMap(c => [
-          <option key={c.id} value={`c:${c.id}`}>{c.name}</option>,
-          ...idx.subsOf(c.id).map(s => <option key={s.id} value={`c:${s.id}`}>{'    ' + s.name}</option>),
-        ])}
-      </optgroup>
-      {type === 'inc' && (
-        <optgroup label="Refund of an expense">
-          {idx.tops.filter(c => c.type === 'exp').flatMap(c => [
-            <option key={c.id} value={`c:${c.id}`}>{c.name}</option>,
-            ...idx.subsOf(c.id).map(s => <option key={s.id} value={`c:${s.id}`}>{'    ' + s.name}</option>),
-          ])}
-        </optgroup>
-      )}
-      <optgroup label={type === 'inc' ? 'Transfer from' : 'Transfer to'}>
-        {accounts.map(a => <option key={a.id} value={`x:${a.id}`}>{a.name}</option>)}
-      </optgroup>
-    </>
-  );
+function whatOptions(idx: Index, accounts: { id: number; name: string }[], type: 'inc' | 'exp'): Opt[] {
+  const cat = (id: number) => `c:${id}`;
+  return [
+    ...catOpts(idx, type, type === 'inc' ? 'Income' : 'Expense', cat),
+    ...(type === 'inc' ? catOpts(idx, 'exp', 'Refund of an expense', cat) : []),
+    ...accounts.map(a => ({ value: `x:${a.id}`, label: a.name, group: type === 'inc' ? 'Transfer from' : 'Transfer to' })),
+  ];
 }
 
 export function Import() {
@@ -438,10 +423,8 @@ export function Import() {
             {parsed.error && <div className="err">{parsed.error}</div>}
             <div className="inline-form" style={{ padding: 0, border: 0 }}>
               <label className="field">Into account
-                <select className="select" value={acc} onChange={e => { setAcc(e.target.value); setRows({}); }}>
-                  <option value="0">Choose…</option>
-                  {data.accounts.filter(a => !a.hidden).map(a => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
-                </select>
+                <SearchSelect value={acc === '0' ? '' : acc} onChange={v => { setAcc(v); setRows({}); }}
+                  options={data.accounts.filter(a => !a.hidden).map(a => ({ value: String(a.id), label: `${a.name} (${a.currency})` }))} />
               </label>
               {hasTransfers && (
                 <label className="field">Wallet address
@@ -449,11 +432,7 @@ export function Import() {
                 </label>
               )}
               <label className="field">Fees go to
-                <select className="select" value={feeCat} onChange={e => setFeeCat(e.target.value)}>
-                  <option value="0">Choose…</option>
-                  {idx.tops.filter(c => c.type === 'exp').flatMap(c => [c, ...idx.subsOf(c.id)]).map(c =>
-                    <option key={c.id} value={c.id}>{c.parent ? '    ' + c.name : c.name}</option>)}
-                </select>
+                <SearchSelect value={feeCat === '0' ? '' : feeCat} onChange={setFeeCat} options={catOpts(idx, 'exp')} />
               </label>
             </div>
           </div>
@@ -497,9 +476,8 @@ export function Import() {
                             {fee > 0 && <div className="muted" style={{ fontSize: 11 }}>{fmt(base, cur)} + {fmt(fee, cur)} fee</div>}
                           </td>
                           <td>
-                            <select className="select sm" style={{ width: '100%' }} value={r.what} disabled={dim} onChange={e => set(it.key, { what: e.target.value })}>
-                              {whatOptions(idx, others, it.dir === 'in' ? 'inc' : 'exp')}
-                            </select>
+                            <SearchSelect className="select sm" style={{ width: '100%' }} value={r.what} disabled={dim} onChange={v => set(it.key, { what: v })}
+                              options={whatOptions(idx, others, it.dir === 'in' ? 'inc' : 'exp')} />
                           </td>
                           {hasTransfers && (
                             <td>
@@ -509,10 +487,8 @@ export function Import() {
                           )}
                           <td>
                             {!r.what.startsWith('x:') && (
-                              <select className="select sm" style={{ width: '100%' }} value={r.payee} disabled={dim} onChange={e => set(it.key, { payee: e.target.value })}>
-                                <option value="0">—</option>
-                                {[...data.payees].sort((a, b) => a.name.localeCompare(b.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                              </select>
+                              <SearchSelect className="select sm" style={{ width: '100%' }} value={r.payee} disabled={dim} onChange={v => set(it.key, { payee: v })}
+                                options={[{ value: '0', label: '—' }, ...payeeOpts(data.payees)]} />
                             )}
                           </td>
                           <td><input className="input sm" style={{ width: '100%' }} value={r.memo} disabled={dim} onChange={e => set(it.key, { memo: e.target.value })} /></td>

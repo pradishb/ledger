@@ -6,6 +6,7 @@ import { PAYMENTS } from '../lib/types';
 import type { Account, CatType, Txn } from '../lib/types';
 import type { Index } from '../lib/ledger';
 import { Seg, SheetDialog } from './common';
+import { SearchSelect, catOpts, payeeOpts, type Opt } from './SearchSelect';
 
 type TxnType = CatType | 'xfer';
 interface Line { cat: string; memo: string; amount: string }
@@ -58,20 +59,11 @@ export function draftFromTxn(t: Txn, accounts: Account[]): Draft {
   };
 }
 
-function catOptions(idx: Index, type: CatType | null, blank: string) {
+function catOptions(idx: Index, type: CatType | null, blank: string): Opt[] {
+  const o: Opt[] = [{ value: '0', label: blank }];
+  if (type) o.push(...catOpts(idx, type, type === 'inc' ? 'Income' : undefined));
   // Money coming in can also go to an expense category: a refund, which reduces that expense.
-  const o: { v: string; l: string; off?: boolean }[] = [{ v: '0', l: blank }];
-  const add = (t: CatType | null) => {
-    for (const c of idx.tops.filter(c => !t || c.type === t)) {
-      o.push({ v: String(c.id), l: c.name });
-      for (const s of idx.subsOf(c.id)) o.push({ v: String(s.id), l: '    ' + s.name });
-    }
-  };
-  add(type);
-  if (type === 'inc') {
-    o.push({ v: 'refund', l: '── Refund of an expense ──', off: true });
-    add('exp');
-  }
+  if (type === 'inc') o.push(...catOpts(idx, 'exp', 'Refund of an expense'));
   return o;
 }
 
@@ -132,7 +124,7 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
   const isX = d.type === 'xfer';
   const split = !isX && d.split;
   const splitSum = d.splits.reduce((a, l) => a + centsOr0(l.amount), 0);
-  const catOpts = catOptions(idx, d.type === 'xfer' ? null : d.type, '— No category —');
+  const catList = catOptions(idx, d.type === 'xfer' ? null : d.type, '— No category —');
   // Hidden accounts aren't offered, except one this transaction already uses.
   const accounts = data.accounts.filter(a => !a.hidden || String(a.id) === initial.acc || String(a.id) === initial.xfer);
   const cur = idx.accCur(+d.acc);
@@ -201,25 +193,17 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
               </div>
             </label>
             <label className="field">{isX ? 'From account' : 'Account'}
-              <select className="select" value={d.acc} onChange={e => {
-                const a = e.target.value;
-                setD({ acc: a, xfer: d.xfer === a ? otherAccount(accounts, a) : d.xfer });
-              }}>
-                {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
+              <SearchSelect value={d.acc} onChange={a => setD({ acc: a, xfer: d.xfer === a ? otherAccount(accounts, a) : d.xfer })}
+                options={accounts.map(a => ({ value: String(a.id), label: a.name }))} />
             </label>
             {isX ? (
               <label className="field">To account
-                <select className="select" value={d.xfer} onChange={e => setD({ xfer: e.target.value })}>
-                  {accounts.filter(a => String(a.id) !== d.acc).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
+                <SearchSelect value={d.xfer} onChange={v => setD({ xfer: v })}
+                  options={accounts.filter(a => String(a.id) !== d.acc).map(a => ({ value: String(a.id), label: a.name }))} />
               </label>
             ) : (
               <label className="field">Payee
-                <select className="select" value={d.payee} onChange={e => onPayee(e.target.value)}>
-                  <option value="0">— No payee —</option>
-                  {[...data.payees].sort((a, b) => a.name.localeCompare(b.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <SearchSelect value={d.payee} onChange={onPayee} options={[{ value: '0', label: '— No payee —' }, ...payeeOpts(data.payees)]} />
               </label>
             )}
             {cross && (
@@ -254,16 +238,12 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
                   </button>
                 </div>
                 {!split ? (
-                  <select className="select" value={d.cat} onChange={e => setD({ cat: e.target.value })}>
-                    {catOpts.map(o => <option key={o.v} value={o.v} disabled={o.off}>{o.l}</option>)}
-                  </select>
+                  <SearchSelect value={d.cat} onChange={v => setD({ cat: v })} options={catList} />
                 ) : (
                   <div className="split-box">
                     {d.splits.map((l, i) => (
                       <div className="split-line" key={i}>
-                        <select className="select" value={l.cat} onChange={e => updLine(i, { cat: e.target.value })}>
-                          {catOpts.map(o => <option key={o.v} value={o.v} disabled={o.off}>{o.l}</option>)}
-                        </select>
+                        <SearchSelect value={l.cat} onChange={v => updLine(i, { cat: v })} options={catList} />
                         <input className="input" value={l.memo} onChange={e => updLine(i, { memo: e.target.value })} placeholder="Memo" />
                         <input className="input amt" value={l.amount} onChange={e => updLine(i, { amount: e.target.value })} placeholder="0.00" inputMode="decimal" />
                         <button type="button" className="x" onClick={() => removeLine(i)} title="Remove line">×</button>
