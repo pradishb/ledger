@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.1.0
+// @version      2.2.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -31,7 +31,8 @@
 // - Superwallet's bank holds extra money while payments are pending, and that hold never appears
 //   in its transaction list. So the sync keeps one "bank hold" row: Superwallet's balance minus
 //   everything else. Your card balance in Ledger then always equals Superwallet's, and the row
-//   disappears once the hold is released. Old hand-made rows with an Info of "hold:…" are removed.
+//   disappears once the hold is released. It's dated at the first Superwallet card transaction and
+//   categorised as Banking Charges. Old hand-made rows with an Info of "hold:…" are removed.
 // - The wallet (the "Superwallet" account): every USDT/USDC transfer the Dashboard loads is matched
 //   by its transaction hash. A top-up to the card is a transfer to the card account plus a row for
 //   Superwallet's fee; other transfers are income or spending, with the category last used for that
@@ -228,6 +229,10 @@
 
     // The bank hold: whatever is left between Superwallet's balance and everything else.
     const holdRows = rows.filter(r => r.info === HOLD_INFO && r.account_id === card);
+    // Dated at the first Superwallet card transaction, so it sits at the start of the card's history.
+    const times = [...sw.payments.values(), ...sw.deposits.values()].map(r => Number(r.transactionTime)).filter(t => t > 0);
+    const holdDate = times.length ? localDate(Math.min(...times))
+      : (holdRows[0] && holdRows[0].date) || rows.filter(r => r.account_id === card).map(r => r.date).sort()[0] || localDate(now);
     const after = applyTo(rows, ops, card).filter(r => r.info !== HOLD_INFO);
     const ledgerCents = Number(ledger.opening || 0) + after.reduce((s, r) => s + effect(r, card), 0);
     let balance = null;
@@ -239,12 +244,13 @@
         ? 'Bank hold while payments are pending (released when they settle)'
         : 'Superwallet shows more than its transactions add up to';
       if (gap === 0) { if (holdRows[0]) drop(holdRows[0], 'hold released'); }
-      else if (!holdRows[0]) insert({ amount_cents: gap, date: localDate(now), info: HOLD_INFO, memo, tags: ['pending'] }, 'difference to Superwallet\'s balance');
+      else if (!holdRows[0]) insert({ amount_cents: gap, date: holdDate, info: HOLD_INFO, memo, category_id: feeCat || null, tags: ['pending'] }, 'difference to Superwallet\'s balance');
       else {
         touched.add(holdRows[0].id);
         const patch = {};
-        // Dated when the amount last changed, so a sync where nothing moved changes nothing.
-        if (Number(holdRows[0].amount_cents) !== gap) Object.assign(patch, { amount_cents: gap, date: localDate(now) });
+        if (Number(holdRows[0].amount_cents) !== gap) patch.amount_cents = gap;
+        if (holdRows[0].date !== holdDate) patch.date = holdDate;
+        if (feeCat && holdRows[0].category_id !== feeCat) patch.category_id = feeCat;
         if (holdRows[0].memo !== memo) patch.memo = memo;
         if (Object.keys(patch).length) ops.push({ kind: 'update', id: holdRows[0].id, patch, before: holdRows[0], why: 'hold changed' });
       }
