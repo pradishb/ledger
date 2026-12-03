@@ -237,6 +237,14 @@ function whatOptions(idx: Index, accounts: { id: number; name: string }[], type:
           ...idx.subsOf(c.id).map(s => <option key={s.id} value={`c:${s.id}`}>{'    ' + s.name}</option>),
         ])}
       </optgroup>
+      {type === 'inc' && (
+        <optgroup label="Refund of an expense">
+          {idx.tops.filter(c => c.type === 'exp').flatMap(c => [
+            <option key={c.id} value={`c:${c.id}`}>{c.name}</option>,
+            ...idx.subsOf(c.id).map(s => <option key={s.id} value={`c:${s.id}`}>{'    ' + s.name}</option>),
+          ])}
+        </optgroup>
+      )}
       <optgroup label={type === 'inc' ? 'Transfer from' : 'Transfer to'}>
         {accounts.map(a => <option key={a.id} value={`x:${a.id}`}>{a.name}</option>)}
       </optgroup>

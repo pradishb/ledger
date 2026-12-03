@@ -59,10 +59,18 @@ export function draftFromTxn(t: Txn, accounts: Account[]): Draft {
 }
 
 function catOptions(idx: Index, type: CatType | null, blank: string) {
-  const o = [{ v: '0', l: blank }];
-  for (const c of idx.tops.filter(c => !type || c.type === type)) {
-    o.push({ v: String(c.id), l: c.name });
-    for (const s of idx.subsOf(c.id)) o.push({ v: String(s.id), l: '    ' + s.name });
+  // Money coming in can also go to an expense category: a refund, which reduces that expense.
+  const o: { v: string; l: string; off?: boolean }[] = [{ v: '0', l: blank }];
+  const add = (t: CatType | null) => {
+    for (const c of idx.tops.filter(c => !t || c.type === t)) {
+      o.push({ v: String(c.id), l: c.name });
+      for (const s of idx.subsOf(c.id)) o.push({ v: String(s.id), l: '    ' + s.name });
+    }
+  };
+  add(type);
+  if (type === 'inc') {
+    o.push({ v: 'refund', l: '── Refund of an expense ──', off: true });
+    add('exp');
   }
   return o;
 }
@@ -247,14 +255,14 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
                 </div>
                 {!split ? (
                   <select className="select" value={d.cat} onChange={e => setD({ cat: e.target.value })}>
-                    {catOpts.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+                    {catOpts.map(o => <option key={o.v} value={o.v} disabled={o.off}>{o.l}</option>)}
                   </select>
                 ) : (
                   <div className="split-box">
                     {d.splits.map((l, i) => (
                       <div className="split-line" key={i}>
                         <select className="select" value={l.cat} onChange={e => updLine(i, { cat: e.target.value })}>
-                          {catOpts.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+                          {catOpts.map(o => <option key={o.v} value={o.v} disabled={o.off}>{o.l}</option>)}
                         </select>
                         <input className="input" value={l.memo} onChange={e => updLine(i, { memo: e.target.value })} placeholder="Memo" />
                         <input className="input amt" value={l.amount} onChange={e => updLine(i, { amount: e.target.value })} placeholder="0.00" inputMode="decimal" />
