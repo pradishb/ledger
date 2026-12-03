@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.5.0
+// @version      2.6.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -33,6 +33,8 @@
 //   everything else. Your card balance in Ledger then always equals Superwallet's, and the row
 //   disappears once the hold is released. It's dated at the first Superwallet card transaction and
 //   categorised as Banking Charges. Old hand-made rows with an Info of "hold:…" are removed.
+//   When Superwallet pays a hold back as a dashboard top-up (HOLD_REFUNDS), that top-up is not new
+//   money: it gets no row, and the hold row goes away instead.
 // - The wallet (the "Superwallet" account): every USDT/USDC transfer the Dashboard loads is matched
 //   by its transaction hash. A top-up to the card is a transfer to the card account plus a row for
 //   Superwallet's fee; other transfers are income or spending, with the category last used for that
@@ -48,6 +50,9 @@
   const FEE_CATEGORY = 'Banking Charges';
   // Top-ups Superwallet lists that never reached the card's balance (support confirmed), so not synced.
   const IGNORED_DEPOSITS = new Set(['CD20261001210571240046489600065']);
+  // Top-ups that pay back a bank hold (the $45.69 deposit retention, refunded 2026-12-03). Not synced
+  // as a top-up: the balance rises by what was held, so the hold row drops to zero instead.
+  const HOLD_REFUNDS = new Set(['CD20261203212850355427456614470']);
   const DOLLARS = ['USDT', 'USDC', 'BUSD', 'DAI', 'FDUSD', 'TUSD', 'USDP'];
   const BSC_RPC = 'https://bsc-dataseed.bnbchain.org';
   // Dollar tokens on BNB Chain, checked for the wallet balance even when no transfer of them is loaded.
@@ -199,6 +204,10 @@
     const used = new Set();
     for (const d of sw.deposits.values()) {
       if (d.status !== 'SUCCESS' || IGNORED_DEPOSITS.has(d.orderNo)) continue;
+      if (HOLD_REFUNDS.has(d.orderNo)) {
+        rows.filter(r => r.account_id === card && r.info === d.orderNo).forEach(r => drop(r, 'pays back the bank hold, not a new top-up'));
+        continue;
+      }
       const amt = cents(d.receivedAmount);
       const m = /^dep-\d+-0*(\d+)$/.exec(d.merchantOrderNo || '');
       const hash = m && sw.onchain.get(m[1]) && sw.onchain.get(m[1]).reportedTxHash;
