@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.6.0
+// @version      2.5.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -361,32 +361,6 @@
     return bits.join(', ');
   }
 
-  /**
-   * One row of the hold's history: the card balance against what Ledger's rows add up to, with the
-   * pending payments and top-ups behind it. Null when the balance isn't loaded.
-   */
-  function snapshot(sw, result) {
-    const b = result.balance;
-    if (!b) return null;
-    const pend = [...sw.payments.values()].filter(p => p.type === 'AUTH' && p.status === 'AUTHORIZED');
-    const deps = [...sw.deposits.values()].filter(d => d.status === 'SUCCESS' && !IGNORED_DEPOSITS.has(d.orderNo));
-    return {
-      balance_cents: b.superwallet, records_cents: b.records, gap_cents: b.gap,
-      pending_count: pend.length,
-      pending_cents: pend.reduce((t, p) => t + cents(p.authorizedAmount), 0),
-      pending_fees_cents: pend.reduce((t, p) => t + cents(p.fee) + cents(p.crossBoardFee), 0),
-      deposits_cents: deps.reduce((t, d) => t + cents(d.receivedAmount), 0),
-      payments_loaded: sw.payments.size, payments_total: sw.paymentsTotal || sw.payments.size,
-      details: {
-        balanceInfo: sw.balance,
-        pending: pend.map(p => ({ tradeNo: p.tradeNo, time: Number(p.transactionTime), merchant: merchantOf(p.merchantName), amount: p.authorizedAmount, fee: p.fee, crossBorderFee: p.crossBoardFee })),
-        deposits: deps.map(d => ({ orderNo: d.orderNo, time: Number(d.transactionTime), amount: d.receivedAmount, source: d.sourceOfTx })),
-      },
-    };
-  }
-  /** Whether a snapshot says something the last one didn't. */
-  const snapshotChanged = (last, row) => !last || ['balance_cents', 'gap_cents', 'pending_count', 'pending_cents', 'deposits_cents'].some(k => Number(last[k]) !== row[k]);
-
   /** Rows as they'd be after the ops (inserts get no id). */
   function applyTo(rows, ops) {
     const out = new Map(rows.map(r => [r.id, { ...r }]));
@@ -399,7 +373,7 @@
     return [...out.values()];
   }
 
-  const Sync = { collect, plan, planWallet, snapshot, snapshotChanged, effect, applyTo, localDate, money, weiCents, HOLD_INFO, BSC_DOLLARS };
+  const Sync = { collect, plan, planWallet, effect, applyTo, localDate, money, weiCents, HOLD_INFO, BSC_DOLLARS };
   if (typeof module === 'object' && module.exports) { module.exports = Sync; return; }
 
   // ---------------------------------------------------------------------------------------------
@@ -679,18 +653,6 @@
 
   const go = (view, extra = {}) => { state = { ...state, ...extra, view }; render(); };
 
-  /** Adds a row to the hold's history when something changed. A failure only warns. */
-  async function saveSnapshot(sw, result, token) {
-    const row = snapshot(sw, result);
-    if (!row || (sw.paymentsTotal && sw.payments.size < sw.paymentsTotal)) return;
-    try {
-      const last = (await supa('/rest/v1/superwallet_snapshots?select=*&order=taken_at.desc&limit=1', { token }))[0];
-      if (snapshotChanged(last, row)) await supa('/rest/v1/superwallet_snapshots', { method: 'POST', body: row, token });
-    } catch (e) {
-      result.warnings.push(`Couldn't save the bank hold's history: ${e.message}`);
-    }
-  }
-
   async function openSync() {
     go('busy', { message: 'Reading your Ledger…', error: '' });
     try {
@@ -707,7 +669,6 @@
         const after = applyTo(ledger.rows, result.ops).map((r, i) => (r.id == null ? { ...r, id: `planned${i}` } : r));
         walletResult = planWallet(sw, { ...ledger, rows: after }, await chainBalance(address, sw));
       }
-      await saveSnapshot(sw, result, s.access_token);
       go('preview', { ledger, result, walletResult, error: '' });
     } catch (e) { go('signin', { error: e.message }); }
   }
