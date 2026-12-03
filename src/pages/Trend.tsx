@@ -15,7 +15,10 @@ interface Row { name: string; color: string; cells: Cell[]; total: string; avg: 
 export function Trend() {
   const { data, idx, today } = useLedger();
   const navigate = useNavigate();
-  const [mode, setMode] = useUrlChoice('mode', ['ie', 'cat', 'nw'] as const, 'ie');
+  const [mode, setMode] = useUrlChoice('mode', ['ie', 'cat', 'inccat', 'nw'] as const, 'ie');
+  // The two by-category views: spending (expense categories) or income (income categories).
+  const isCat = mode === 'cat' || mode === 'inccat';
+  const catType = mode === 'inccat' ? 'inc' : 'exp';
   const [range, setRange] = useRange('trend', 'l12m');
   const [unit, setUnit] = useTrendUnit();
   const [hidden, setHidden] = useUrlIds('hide');
@@ -147,9 +150,9 @@ export function Trend() {
       </div>
     );
   } else {
-    const series: Series[] = idx.tops.filter(c => c.type === 'exp').map(c => ({
+    const series: Series[] = idx.tops.filter(c => c.type === catType).map(c => ({
       id: c.id, name: c.name, color: c.color ?? OTHER,
-      values: mfl.map(fl => fl.reduce((a, f) => (idx.topOf(f.cat)?.id === c.id ? a - f.amount : a), 0)),
+      values: mfl.map(fl => fl.reduce((a, f) => (idx.topOf(f.cat)?.id === c.id ? a + (catType === 'exp' ? -f.amount : f.amount) : a), 0)),
     })).filter(x => x.values.some(y => y !== 0));
     const shown = series.filter(x => !hidden[x.id]);
     // Click: show only this category (or, if it's already the only one, show them all again).
@@ -179,7 +182,7 @@ export function Trend() {
       <div className="content">
         <div className={`stack${mode === 'nw' ? ' dash' : ''}`}>
           <div className="toolbar">
-            <Seg value={mode} onChange={setMode} options={[['ie', 'Income vs expenses'], ['cat', 'Spending by category'], ['nw', 'Net worth']] as const} />
+            <Seg value={mode} onChange={setMode} options={[['ie', 'Income vs expenses'], ['cat', 'Spending by category'], ['inccat', 'Income by category'], ['nw', 'Net worth']] as const} />
             <RangePicker value={range} onChange={setRange} />
             <select className="select" value={shownUnit} onChange={e => setUnit(e.target.value as Unit)} aria-label="One column per">
               {PERIODS.map(u => <option key={u} value={u} disabled={!fits(u)}>{UNIT_NAME[u]}</option>)}
@@ -192,11 +195,11 @@ export function Trend() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
               {legend.map(l => (
                 <button key={l.key} className={`chip${l.key === 'all' ? ' chip-all' : ''}`} onClick={l.onClick} style={{ opacity: l.op, cursor: l.onClick ? 'pointer' : 'default' }}
-                  title={mode === 'cat' && l.key !== 'all' ? 'Click to show only this · Ctrl-click to add or remove' : undefined}>
+                  title={isCat && l.key !== 'all' ? 'Click to show only this · Ctrl-click to add or remove' : undefined}>
                   {l.key !== 'all' && <Dot color={l.color} />}{l.name}
                 </button>
               ))}
-              {mode === 'cat' && <span className="muted" style={{ fontSize: 11.5, alignSelf: 'center', marginLeft: 4 }}>Click a category to show only it · Ctrl-click to add or remove</span>}
+              {isCat && <span className="muted" style={{ fontSize: 11.5, alignSelf: 'center', marginLeft: 4 }}>Click a category to show only it · Ctrl-click to add or remove</span>}
             </div>
             <div style={{ padding: '14px 12px 8px' }}><Sized>{chart}</Sized></div>
           </div>
