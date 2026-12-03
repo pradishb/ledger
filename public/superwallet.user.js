@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.2.0
+// @version      2.3.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -576,7 +576,6 @@
   }
 
   function render() {
-    if (!docs.size && !alchemy.size && state.view === 'pill') { if (host) host.style.display = 'none'; return; }
     if (!host) {
       if (!document.body) return void document.addEventListener('DOMContentLoaded', render, { once: true });
       build();
@@ -587,9 +586,13 @@
   }
 
   const views = {
-    pill: () => `<div class="glass pill">
-      <button class="main" data-do="open">Sync to Ledger${docs.size || alchemy.size ? ' · ' + esc(counts()) : ''}</button>
-      <button class="x" data-do="forget" title="Forget what's loaded">×</button></div>`,
+    pill: () => {
+      const what = docs.size || alchemy.size ? counts() : '';
+      if (!what) return `<div class="glass pill"><button class="main" disabled title="Open Superwallet's Cards page or Dashboard to load data">Sync to Ledger · No data</button></div>`;
+      return `<div class="glass pill">
+      <button class="main" data-do="open">Sync to Ledger · ${esc(what)}</button>
+      <button class="x" data-do="forget" title="Forget what's loaded">×</button></div>`;
+    },
 
     signin: () => panel('Sign in to Ledger', `
       <p class="muted">Once only: the sync keeps this session in Tampermonkey's storage, which Superwallet's page can't read.</p>
@@ -704,4 +707,6 @@
     try { await signIn(String(f.get('email')), String(f.get('password'))); await openSync(); }
     catch (err) { go('signin', { error: err.message }); }
   }
+
+  render();
 })();
