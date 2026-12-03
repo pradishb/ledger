@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.3.0
+// @version      2.4.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -591,6 +591,7 @@
       if (!what) return `<div class="glass pill"><button class="main" disabled title="Open Superwallet's Cards page or Dashboard to load data">Sync to Ledger · No data</button></div>`;
       return `<div class="glass pill">
       <button class="main" data-do="open">Sync to Ledger · ${esc(what)}</button>
+      <button class="x" data-do="download" title="Download what's loaded, as JSON">⤓</button>
       <button class="x" data-do="forget" title="Forget what's loaded">×</button></div>`;
     },
 
@@ -675,6 +676,13 @@
     if (!what) return;
     if (what === 'open') return openSync();
     if (what === 'close') return go('pill', { error: '' });
+    if (what === 'download') {
+      const blob = new Blob([JSON.stringify({ savedAt: new Date().toISOString(), responses: [...docs.values(), ...alchemy.values()] }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = `superwallet-${localDate(Date.now())}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      return;
+    }
     if (what === 'forget') { docs.clear(); alchemy.clear(); return go('pill'); }
     if (what === 'signout') { GM_deleteValue('ledgerSession'); return go('pill'); }
     if (what === 'copy') {
