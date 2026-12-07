@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useLedger } from '../data/context';
 import { Dot, Header, Panel, RangePicker, Seg, useRange, useUrlChoice, useUrlIds } from '../components/common';
@@ -8,9 +8,11 @@ import { addDays, buckets, rangeDates, rangeLabel, unitFits, UNIT_NAME, type Uni
 import { fmt0 } from '../lib/format';
 import { OTHER } from '../lib/types';
 import { txnsLink } from '../lib/links';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface Cell { v: string; color: string }
-interface Row { name: string; color: string; cells: Cell[]; total: string; avg: string; totColor: string; weight: number; op: number; onClick?: (e: MouseEvent) => void }
+interface Row { name: string; color: string; cells: Cell[]; total: string; avg: string; totColor: string; weight: number; op: number; sum?: number; onClick?: (e: MouseEvent) => void }
 
 export function Trend() {
   const { data, idx, today } = useLedger();
@@ -22,6 +24,8 @@ export function Trend() {
   const [range, setRange] = useRange('trend', 'l12m');
   const [unit, setUnit] = useTrendUnit();
   const [hidden, setHidden] = useUrlIds('hide');
+  // Category rows sorted by their total (or average, the same order): biggest first, then smallest, then as listed.
+  const [sort, setSort] = useUrlChoice('sort', ['', '-total', 'total', '-avg', 'avg'] as const, '');
 
   // The chosen range, trimmed to where the transactions are (for open-ended ranges like All dates),
   // split into one column per period.
@@ -168,8 +172,9 @@ export function Trend() {
     if (shown.length < series.length) legend.unshift({ key: 'all', name: 'Show all', color: 'transparent', op: 1, onClick: () => setHidden({}) });
     rows = series.map(x => ({
       name: x.name, color: x.color, cells: x.values.map(y => cell(y)), total: fmt0(T(x.values), idx.disp), avg: fmt0(T(x.values) / N, idx.disp),
-      totColor: 'var(--ink)', weight: 400, op: hidden[x.id] ? 0.4 : 1, onClick: pick(x.id),
+      totColor: 'var(--ink)', weight: 400, op: hidden[x.id] ? 0.4 : 1, onClick: pick(x.id), sum: T(x.values),
     }));
+    if (sort) rows.sort((a, b) => (sort.startsWith('-') ? -1 : 1) * (a.sum! - b.sum!));
     const tot = months.map((_, i) => shown.reduce((a, x) => a + x.values[i], 0));
     rows.push({ name: 'Total shown', color: 'transparent', cells: tot.map(y => cell(y)), total: fmt0(T(tot), idx.disp), avg: fmt0(T(tot) / N, idx.disp), totColor: 'var(--ink)', weight: 600, op: 1 });
   }
@@ -214,8 +219,8 @@ export function Trend() {
                   {months.map(m => (
                     <th key={m.key} className="r" style={{ whiteSpace: 'nowrap' }} title={m.full}>{m.label}</th>
                   ))}
-                  <th className="r" style={{ fontWeight: 600, color: 'var(--ink2)', borderLeft: '1px solid var(--line)' }}>Total</th>
-                  <th className="r" style={{ fontWeight: 600, color: 'var(--ink2)' }}>Avg / {per}</th>
+                  <SortTh col="total" sort={sort} onSort={isCat ? setSort : undefined} style={{ borderLeft: '1px solid var(--line)' }}>Total</SortTh>
+                  <SortTh col="avg" sort={sort} onSort={isCat ? setSort : undefined}>Avg / {per}</SortTh>
                 </tr>
               </thead>
               <tbody>
@@ -258,4 +263,26 @@ function useTrendUnit() {
     try { localStorage.setItem(UNIT_KEY, v); } catch { /* storage unavailable */ }
   };
   return [u, set] as const;
+}
+
+type TrendSort = '' | '-total' | 'total' | '-avg' | 'avg';
+
+/** Total / Avg header; sortable in the by-category views: biggest first, then smallest, then unsorted. */
+function SortTh({ col, sort, onSort, style, children }: {
+  col: 'total' | 'avg'; sort: TrendSort; onSort?: (s: TrendSort) => void; style?: CSSProperties; children: ReactNode;
+}) {
+  const base = { fontWeight: 600, color: 'var(--ink2)', ...style };
+  if (!onSort) return <th className="r" style={base}>{children}</th>;
+  const on = sort.endsWith(col);
+  const desc = sort.startsWith('-');
+  const next: TrendSort = !on ? `-${col}` : desc ? col : '';
+  return (
+    <th className="r" style={base} aria-sort={on ? (desc ? 'descending' : 'ascending') : undefined}>
+      <button type="button" onClick={() => onSort(next)} title="Sort categories"
+        className={cn('inline-flex max-w-full flex-row-reverse items-center gap-1 whitespace-nowrap hover:text-foreground', on && 'text-foreground')}>
+        <span>{children}</span>
+        {on && (desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
+      </button>
+    </th>
+  );
 }
