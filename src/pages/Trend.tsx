@@ -24,6 +24,8 @@ export function Trend() {
   const [range, setRange] = useRange('trend', 'l12m');
   const [unit, setUnit] = useTrendUnit();
   const [hidden, setHidden] = useUrlIds('hide');
+  // Income vs expenses: which of the two are hidden (1 = income, 2 = expenses), kept apart from the categories.
+  const [ieHidden, setIeHidden] = useUrlIds('iehide');
   // Category rows sorted by their total (or average, the same order): biggest first, then smallest, then as listed.
   const [sort, setSort] = useUrlChoice('sort', ['', '-total', 'total', '-avg', 'avg'] as const, '');
 
@@ -54,11 +56,23 @@ export function Trend() {
   if (mode === 'ie') {
     const inc = mfl.map(f => sumType(f, 'inc', idx)), exp = mfl.map(f => sumType(f, 'exp', idx));
     const net = inc.map((x, i) => x - exp[i]);
-    chart = w => <ChartIE months={months.map((m, i) => ({ ...m, inc: inc[i], exp: exp[i] }))} w={w} h={220}
+    const showInc = !ieHidden[1], showExp = !ieHidden[2];
+    // Same clicks as the categories: click shows only this one (again: both), Ctrl/Cmd/Shift-click toggles it.
+    const pick = (id: 1 | 2) => (e: MouseEvent) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return setIeHidden(h => ({ ...h, [id]: !h[id] }));
+      const other = id === 1 ? 2 : 1;
+      setIeHidden(!ieHidden[id] && ieHidden[other] ? {} : { [other]: true });
+    };
+    chart = w => <ChartIE months={months.map((m, i) => ({ ...m, inc: inc[i], exp: exp[i] }))} w={w} h={220} inc={showInc} exp={showExp}
       onBar={(i, kind) => navigate(txnsLink({ kind, from: months[i].from, to: months[i].to }))} />;
-    legend = [{ key: 'i', name: 'Income', color: 'var(--acc)', op: 1 }, { key: 'e', name: 'Expenses', color: 'var(--exp)', op: 1 }];
+    legend = [
+      { key: '1', name: 'Income', color: 'var(--acc)', op: showInc ? 1 : 0.4, onClick: pick(1) },
+      { key: '2', name: 'Expenses', color: 'var(--exp)', op: showExp ? 1 : 0.4, onClick: pick(2) },
+    ];
+    if (!showInc || !showExp) legend.unshift({ key: 'all', name: 'Show all', color: 'transparent', op: 1, onClick: () => setIeHidden({}) });
     const rate = T(inc) ? Math.round((T(net) / T(inc)) * 100) : null;
-    savedPanel = (
+    // The net chart only makes sense with both shown.
+    if (showInc && showExp) savedPanel = (
       <Panel title="Net" action={
         <span className="text-xs text-muted-foreground">
           <b className="font-mono text-[13px] font-medium" style={{ color: balColor(T(net)) }}>{fmt0(T(net), idx.disp)}</b>
@@ -72,8 +86,8 @@ export function Trend() {
       </Panel>
     );
     rows = [
-      { name: 'Income', color: 'var(--acc)', cells: inc.map(x => cell(x, 'var(--inc)')), total: fmt0(T(inc), idx.disp), avg: fmt0(T(inc) / N, idx.disp), totColor: 'var(--inc)', weight: 400, op: 1 },
-      { name: 'Expenses', color: 'var(--exp)', cells: exp.map(x => cell(x, 'var(--out)')), total: fmt0(T(exp), idx.disp), avg: fmt0(T(exp) / N, idx.disp), totColor: 'var(--out)', weight: 400, op: 1 },
+      { name: 'Income', color: 'var(--acc)', cells: inc.map(x => cell(x, 'var(--inc)')), total: fmt0(T(inc), idx.disp), avg: fmt0(T(inc) / N, idx.disp), totColor: 'var(--inc)', weight: 400, op: showInc ? 1 : 0.4, onClick: pick(1) },
+      { name: 'Expenses', color: 'var(--exp)', cells: exp.map(x => cell(x, 'var(--out)')), total: fmt0(T(exp), idx.disp), avg: fmt0(T(exp) / N, idx.disp), totColor: 'var(--out)', weight: 400, op: showExp ? 1 : 0.4, onClick: pick(2) },
       { name: 'Net', color: 'transparent', cells: net.map(x => cell(x, balColor(x))), total: fmt0(T(net), idx.disp), avg: fmt0(T(net) / N, idx.disp), totColor: balColor(T(net)), weight: 600, op: 1 },
       {
         name: 'Savings rate', color: 'transparent',
@@ -200,11 +214,11 @@ export function Trend() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
               {legend.map(l => (
                 <button key={l.key} className={`chip${l.key === 'all' ? ' chip-all' : ''}`} onClick={l.onClick} style={{ opacity: l.op, cursor: l.onClick ? 'pointer' : 'default' }}
-                  title={isCat && l.key !== 'all' ? 'Click to show only this · Ctrl-click to add or remove' : undefined}>
+                  title={mode !== 'nw' && l.key !== 'all' ? 'Click to show only this · Ctrl-click to add or remove' : undefined}>
                   {l.key !== 'all' && <Dot color={l.color} />}{l.name}
                 </button>
               ))}
-              {isCat && <span className="muted" style={{ fontSize: 11.5, alignSelf: 'center', marginLeft: 4 }}>Click a category to show only it · Ctrl-click to add or remove</span>}
+              {mode !== 'nw' && <span className="muted" style={{ fontSize: 11.5, alignSelf: 'center', marginLeft: 4 }}>{isCat ? 'Click a category to show only it · Ctrl-click to add or remove' : 'Click one to show only it · Ctrl-click to add or remove'}</span>}
             </div>
             <div style={{ padding: '14px 12px 8px' }}><Sized>{chart}</Sized></div>
           </div>

@@ -62,8 +62,10 @@ const SCROLLBAR = 12;
 const clickable = (on: unknown) => (on ? { cursor: 'pointer' } : {});
 const HINT = ' · click to see these transactions';
 
-export function ChartIE({ months, w, h, onBar }: {
+export function ChartIE({ months, w, h, onBar, inc: showInc = true, exp: showExp = true }: {
   months: IEMonth[]; w: number; h: number;
+  /** Draw the income / expense bars (both by default). */
+  inc?: boolean; exp?: boolean;
   /** Called with the period's index when its income or expense bar is clicked. */
   onBar?: (i: number, kind: 'inc' | 'exp') => void;
 }) {
@@ -75,8 +77,9 @@ export function ChartIE({ months, w, h, onBar }: {
   const plotW = gw * months.length + P.r;
   const ch = scrolls ? h - SCROLLBAR : h;
   const ih = ch - P.t - P.b;
-  const max = niceMax(Math.max(1, ...months.map(m => Math.max(m.inc, m.exp))));
-  const bw = Math.max(1, Math.min(16, gw * 0.3));
+  const max = niceMax(Math.max(1, ...months.map(m => Math.max(showInc ? m.inc : 0, showExp ? m.exp : 0))));
+  const both = showInc && showExp;
+  const bw = Math.max(1, Math.min(both ? 16 : 24, gw * (both ? 0.3 : 0.45)));
   // Label every nth bar so labels never overlap.
   const every = Math.max(1, Math.ceil(46 / gw));
 
@@ -97,9 +100,9 @@ export function ChartIE({ months, w, h, onBar }: {
   months.forEach((m, i) => {
     const cx = i * gw + gw / 2;
     const hi = Math.max(0, (m.inc / max) * ih), he = Math.max(0, (m.exp / max) * ih);
-    els.push(<rect key={`i${i}`} x={cx - bw - 1} y={P.t + ih - hi} width={bw} height={hi} rx={2} style={{ fill: 'var(--acc)', ...clickable(onBar) }}
+    if (showInc) els.push(<rect key={`i${i}`} x={both ? cx - bw - 1 : cx - bw / 2} y={P.t + ih - hi} width={bw} height={hi} rx={2} style={{ fill: 'var(--acc)', ...clickable(onBar) }}
       onClick={onBar && (() => onBar(i, 'inc'))}><title>{`${m.full}: income ${fmt(m.inc, cur)}${onBar ? HINT : ''}`}</title></rect>);
-    els.push(<rect key={`e${i}`} x={cx + 1} y={P.t + ih - he} width={bw} height={he} rx={2} style={{ fill: 'var(--exp)', ...clickable(onBar) }}
+    if (showExp) els.push(<rect key={`e${i}`} x={both ? cx + 1 : cx - bw / 2} y={P.t + ih - he} width={bw} height={he} rx={2} style={{ fill: 'var(--exp)', ...clickable(onBar) }}
       onClick={onBar && (() => onBar(i, 'exp'))}><title>{`${m.full}: expenses ${fmt(m.exp, cur)}${onBar ? HINT : ''}`}</title></rect>);
     // Count labels from the latest bar, so the newest period is always labelled.
     if ((n - 1 - i) % every === 0) els.push(<text key={`l${i}`} x={cx} y={ch - 6} textAnchor="middle" style={LBL}>{m.label}</text>);
