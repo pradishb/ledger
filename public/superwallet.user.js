@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.6.0
+// @version      2.6.1
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -48,6 +48,9 @@
   const SUPABASE_KEY = 'sb_publishable_pr20nDp1uX5ubtAF1J6Yjg_a1faSqWB';
   const HOLD_INFO = 'superwallet:hold';
   const FEE_CATEGORY = 'Banking Charges';
+  // Ledger account ids, so renaming the accounts doesn't break the sync.
+  const WALLET_ACCOUNT_ID = 187;
+  const CARD_ACCOUNT_ID = 188;
   // Top-ups Superwallet lists that never reached the card's balance (support confirmed), so not synced.
   const IGNORED_DEPOSITS = new Set(['CD20261001210571240046489600065']);
   // Top-ups that pay back a bank hold (the $45.69 deposit retention, refunded 2026-12-03). Not synced
@@ -466,11 +469,10 @@
 
   async function loadLedger(token) {
     const accounts = await supa('/rest/v1/accounts?select=id,name,currency,opening_cents', { token });
-    const sw = accounts.filter(a => /superwallet/i.test(a.name));
-    const card = GM_getValue('cardAccount', null) ?? (sw.find(a => /card/i.test(a.name)) || {}).id;
-    const wallet = GM_getValue('walletAccount', null) ?? (sw.find(a => !/card/i.test(a.name)) || {}).id ?? null;
+    const card = GM_getValue('cardAccount', null) ?? CARD_ACCOUNT_ID;
+    const wallet = GM_getValue('walletAccount', null) ?? WALLET_ACCOUNT_ID;
     const acc = accounts.find(a => a.id === card);
-    if (!acc) throw new Error('No Superwallet card account in Ledger (an account named like "Superwallet - Card").');
+    if (!acc) throw new Error(`No Superwallet card account in Ledger (account id ${card}).`);
     const wacc = accounts.find(a => a.id === wallet);
     const ids = [card, wallet].filter(Boolean);
     const [rows, categories] = await Promise.all([
