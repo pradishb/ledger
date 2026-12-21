@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { fmt, fmtK } from '../lib/format';
 import { useLedger } from '../data/context';
+import { useIsMobile } from '../data/hooks';
 import type { Month } from '../lib/dates';
 
 /** Renders a chart at its container's real pixel width so text never scales. */
@@ -55,6 +56,8 @@ export interface IEMonth extends Month { inc: number; exp: number }
 
 /** Narrowest a period's pair of bars may get; past that the chart scrolls sideways instead. */
 const MIN_GW = 26;
+/** On phones bars may be thinner, so a month of daily bars still fits without scrolling sideways. */
+const MIN_GW_MOBILE = 7;
 /** Room for a horizontal scrollbar under a scrolling chart. */
 const SCROLLBAR = 12;
 
@@ -72,8 +75,9 @@ export function ChartIE({ months, w, h, onBar, inc: showInc = true, exp: showExp
   const cur = useLedger().idx.disp;
   const scrollRef = useRef<HTMLDivElement>(null);
   const fitW = w - P.l - P.r;
-  const scrolls = fitW / Math.max(1, months.length) < MIN_GW;
-  const gw = scrolls ? MIN_GW : fitW / Math.max(1, months.length);
+  const minGw = useIsMobile() ? MIN_GW_MOBILE : MIN_GW;
+  const scrolls = fitW / Math.max(1, months.length) < minGw;
+  const gw = scrolls ? minGw : fitW / Math.max(1, months.length);
   const plotW = gw * months.length + P.r;
   const ch = scrolls ? h - SCROLLBAR : h;
   const ih = ch - P.t - P.b;

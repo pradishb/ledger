@@ -131,7 +131,7 @@ export function CategoriesPayees() {
                   title="Give existing transactions without a payee the one their memo matches">Assign payees</button>
               </div>
               <div className="scroll-x">
-                <table className="tbl tbl-fixed" style={{ minWidth: 520 }}>
+                <table className="tbl tbl-fixed payee-tbl" style={{ minWidth: 520 }}>
                   <thead>
                     <tr>
                       <SortTh col="name" sort={payeeSort} onSort={setPayeeSort}>Payee</SortTh>

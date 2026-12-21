@@ -57,7 +57,7 @@ function scrollParent(el: HTMLElement): HTMLElement {
 }
 const FLEX_MIN = 140;
 /** On phones the flexible column (usually the name) wraps instead, so it can be narrower. */
-const FLEX_MIN_MOBILE = 96;
+const FLEX_MIN_MOBILE = 80;
 const MIN_W = 48;
 
 interface Saved { sizing: ColumnSizingState; order: ColumnOrderState; visibility: VisibilityState }

@@ -132,7 +132,7 @@ export function Accounts() {
       },
     },
     {
-      id: 'actions', header: '', size: 76, enableSorting: false, enableResizing: false, enableHiding: false, meta: { align: 'right', mobileSize: 64 },
+      id: 'actions', header: '', size: 76, enableSorting: false, enableResizing: false, enableHiding: false, meta: { align: 'right', mobileSize: 60 },
       cell: ({ row: { original: a } }) => (
         <div className="flex justify-end gap-0.5" onClick={e => e.stopPropagation()}>
           <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" title="Edit this account" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)}>
