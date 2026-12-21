@@ -110,7 +110,7 @@ export function Accounts() {
       // Largest first on the first click; accounts with no exchange rate always go last.
       id: 'bal', header: 'Balance', size: 190, sortDescFirst: true, sortUndefined: 'last',
       accessorFn: a => disp(a) ?? undefined,
-      meta: { align: 'right', cellClass: 'num', cellStyle: a => ({ color: balColor(bal.get(a.id) ?? 0) }) },
+      meta: { align: 'right', mobileSize: 136, cellClass: 'num', cellStyle: a => ({ color: balColor(bal.get(a.id) ?? 0) }) },
       cell: ({ row: { original: a } }) => {
         return <Money cents={bal.get(a.id) ?? 0} cur={a.currency} reserve={twoLines} noRate="No rate, not in totals" />;
       },
@@ -132,7 +132,7 @@ export function Accounts() {
       },
     },
     {
-      id: 'actions', header: '', size: 76, enableSorting: false, enableResizing: false, enableHiding: false, meta: { align: 'right' },
+      id: 'actions', header: '', size: 76, enableSorting: false, enableResizing: false, enableHiding: false, meta: { align: 'right', mobileSize: 64 },
       cell: ({ row: { original: a } }) => (
         <div className="flex justify-end gap-0.5" onClick={e => e.stopPropagation()}>
           <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground" title="Edit this account" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)}>

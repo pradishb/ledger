@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import { useIsMobile } from '../data/hooks';
 
 declare module '@tanstack/react-table' {
   interface ColumnMeta<TData extends RowData, TValue> {
@@ -28,6 +29,8 @@ declare module '@tanstack/react-table' {
     cellStyle?: (row: TData) => CSSProperties;
     /** Hidden on phones. */
     hideOnMobile?: boolean;
+    /** Width on phones, where widths the user set on a wider screen are ignored. */
+    mobileSize?: number;
     /** Shares leftover space until the user gives it a width. */
     flex?: boolean;
     /** Name in the Columns menu, when the header isn't plain text. */
@@ -53,6 +56,8 @@ function scrollParent(el: HTMLElement): HTMLElement {
   return document.scrollingElement as HTMLElement;
 }
 const FLEX_MIN = 140;
+/** On phones the flexible column (usually the name) wraps instead, so it can be narrower. */
+const FLEX_MIN_MOBILE = 96;
 const MIN_W = 48;
 
 interface Saved { sizing: ColumnSizingState; order: ColumnOrderState; visibility: VisibilityState }
@@ -132,9 +137,14 @@ export function DataTable<T>(p: DataTableProps<T>) {
 
   // A column's width: what the user set, else its default; flexible columns stay unset so they
   // share the space left over.
-  const widthOf = (c: Column<T, unknown>) =>
-    saved.sizing[c.id] ?? (c.columnDef.meta?.flex ? undefined : c.getSize());
-  const minWidth = leaf.reduce((t, c) => t + (c.columnDef.meta?.hideOnMobile ? 0 : widthOf(c) ?? FLEX_MIN), 0);
+  // On phones, saved widths (set on a wider screen) are ignored, and a column can have its own narrower size.
+  const isMobile = useIsMobile();
+  const widthOf = (c: Column<T, unknown>) => {
+    const m = c.columnDef.meta;
+    if (isMobile) return m?.flex ? undefined : m?.mobileSize ?? c.getSize();
+    return saved.sizing[c.id] ?? (m?.flex ? undefined : c.getSize());
+  };
+  const minWidth = leaf.reduce((t, c) => t + (isMobile && c.columnDef.meta?.hideOnMobile ? 0 : widthOf(c) ?? (isMobile ? FLEX_MIN_MOBILE : FLEX_MIN)), 0);
 
   // Virtual rows. The page's content pane does the scrolling, so the virtualizer watches it and
   // is told how far down it the table body starts (scrollMargin).
@@ -217,7 +227,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
                 }
                 return (
                   <TableCell key={cell.id} style={m?.cellStyle?.(r.original)}
-                    className={cn('truncate', m?.align === 'right' && 'text-right', m?.hideOnMobile && 'hide-m',
+                    className={cn('truncate', m?.flex && 'dt-flex', m?.align === 'right' && 'text-right', m?.hideOnMobile && 'hide-m',
                       typeof m?.cellClass === 'function' ? m.cellClass(r.original) : m?.cellClass)}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
@@ -227,7 +237,8 @@ export function DataTable<T>(p: DataTableProps<T>) {
           ))}
           {padBottom > 0 && <tr aria-hidden="true" style={{ height: padBottom }}><td colSpan={leaf.length} className="p-0" /></tr>}
         </TableBody>
-        {p.footer && <TableFooter>{p.footer(leaf.filter(c => c.id !== SELECT))}</TableFooter>}
+        {/* Only the columns on screen: a footer cell spanning columns hidden on phones would add phantom columns. */}
+        {p.footer && <TableFooter>{p.footer(leaf.filter(c => c.id !== SELECT && !(isMobile && c.columnDef.meta?.hideOnMobile)))}</TableFooter>}
       </Table>
       {!rows.length && p.empty && <div className="empty">{p.empty}</div>}
     </div>

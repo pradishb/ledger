@@ -269,6 +269,28 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
   .kpi { padding: 10px 12px; }
   .kpi .v { font-size: 17px; }
   .spend-row { grid-template-columns: 96px minmax(0, 1fr) 76px 36px; gap: 8px; }
+  /* Stats list on phones: two lines per row, so the name gets the width.
+     Children: 1 name, 2 bar, 3 count, 4 amount, 5 average, 6 share.
+     Line 1: name | amount | share. Line 2: bar | average | count. */
+  .stats-list .spend-row { grid-template-columns: minmax(0, 1fr) auto 40px; gap: 2px 10px; padding: 7px 12px; }
+  .stats-list .spend-row > :nth-child(1) { grid-area: 1 / 1; }
+  .stats-list .spend-row > :nth-child(4) { grid-area: 1 / 2; }
+  .stats-list .spend-row > :nth-child(6) { grid-area: 1 / 3; }
+  .stats-list .spend-row > :nth-child(2) { grid-area: 2 / 1; margin-left: 26px; }
+  .stats-list .spend-row > :nth-child(5) { grid-area: 2 / 2; }
+  .stats-list .spend-row > :nth-child(3) { grid-area: 2 / 3; }
+  .stats-list .spend-row.sub > :nth-child(2) { margin-left: 52px; }
+
+  /* Panel titles wrap above their numbers instead of being cut to "Spe…". */
+  .panel-head { flex-wrap: wrap; row-gap: 4px; }
+  .panel-head .t { white-space: normal; }
+
+  /* Tab switches with long labels (Trend) wrap onto two lines instead of pushing the page sideways. */
+  .seg { flex-wrap: wrap; max-width: 100%; }
+  .seg button { flex: 1 1 auto; }
+
+  /* Tables: the name column wraps rather than being cut to "G…". */
+  .dt-flex { white-space: normal !important; overflow-wrap: anywhere; text-overflow: clip; }
 
   .tabbar {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
