@@ -1,8 +1,11 @@
 // All Supabase reads and writes. The app loads the whole (single-user) data set
-// into one cached query; every write invalidates it.
+// into one cached query; every write invalidates it, and transaction writes update it optimistically first.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabase';
 import { STARTER_CATEGORIES } from '../lib/types';
+import { matchPayee } from '../lib/ledger';
+import { errorMessage } from '../lib/format';
+import { toast as sonner } from 'sonner';
 import type { Account, AccountType, CatType, Category, LedgerData, Payee, Txn } from '../lib/types';
 
 export const LEDGER_KEY = ['ledger'] as const;
@@ -178,12 +181,80 @@ export const api = {
   },
 };
 
-/** A mutation that refreshes the ledger when it succeeds. */
-export function useLedgerMutation<A, R>(fn: (arg: A) => Promise<R>) {
+let tempId = 0;
+/** A temporary id for a transaction that isn't saved yet; negative, so it never clashes with a real one. */
+const nextTempId = () => --tempId;
+
+/** The cached transaction a save payload produces. `old` is the row being edited, if any. */
+function txnFromPayload(p: TxnPayload, id: number, payees: Payee[], old?: Txn): Txn {
+  let payee = p.payee_id ?? 0;
+  // The database trigger fills in a missing payee from the memo on insert, and on update when the memo changed.
+  if (!payee && !p.transfer_account_id && p.memo && (!old || old.memo !== p.memo)) payee = matchPayee(payees, p.memo);
+  return {
+    id, date: p.date, acc: p.account_id, xfer: p.transfer_account_id ?? 0, amount: p.amount_cents, xamt: p.transfer_amount_cents,
+    pay: p.payment, info: p.info, payee, cat: p.category_id ?? 0, memo: p.memo, tags: p.tags,
+    splits: p.splits.length ? p.splits.map(s => ({ cat: s.category_id, memo: s.memo, amount: s.amount_cents })) : null,
+  };
+}
+
+const mapTxns = (d: LedgerData, ids: number[], f: (t: Txn) => Txn): LedgerData => {
+  const set = new Set(ids);
+  return { ...d, txns: d.txns.map(t => (set.has(t.id) ? f(t) : t)) };
+};
+
+/**
+ * How each transaction write changes the cached ledger, applied before the server answers so the UI
+ * (balances, lists, stats, all worked out from the cache) updates at once. The refetch afterwards replaces it.
+ */
+export const optimistic = {
+  saveTxn: (d: LedgerData, p: TxnPayload): LedgerData => {
+    if (p.id) return { ...d, txns: d.txns.map(t => (t.id === p.id ? txnFromPayload(p, t.id, d.payees, t) : t)) };
+    return { ...d, txns: [...d.txns, txnFromPayload(p, nextTempId(), d.payees)] };
+  },
+  deleteTxn: (d: LedgerData, id: number): LedgerData => ({ ...d, txns: d.txns.filter(t => t.id !== id) }),
+  deleteTxns: (d: LedgerData, ids: number[]): LedgerData => {
+    const set = new Set(ids);
+    return { ...d, txns: d.txns.filter(t => !set.has(t.id)) };
+  },
+  updateTxns: (d: LedgerData, { ids, patch }: Parameters<typeof api.updateTxns>[0]): LedgerData => mapTxns(d, ids, t => ({
+    ...t,
+    ...(patch.category_id !== undefined && { cat: patch.category_id }),
+    ...(patch.payee_id !== undefined && { payee: patch.payee_id ?? 0 }),
+    ...(patch.payment !== undefined && { pay: patch.payment }),
+  })),
+  setTxnTags: (d: LedgerData, changes: Parameters<typeof api.setTxnTags>[0]): LedgerData =>
+    changes.reduce((acc, c) => mapTxns(acc, c.ids, t => ({ ...t, tags: c.tags })), d),
+};
+
+/**
+ * A mutation that refreshes the ledger when it settles. With `apply`, the change is made to the cached
+ * ledger straight away (optimistic update): the UI doesn't wait for the server, a failure puts the cache
+ * back and shows the error as a toast, and the refetch afterwards brings in the server's version.
+ */
+export function useLedgerMutation<A, R>(fn: (arg: A) => Promise<R>, apply?: (d: LedgerData, arg: A) => LedgerData) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: LEDGER_KEY,
     mutationFn: fn,
-    // Refresh in the background: a save is done once the write lands, not after the whole ledger reloads.
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: LEDGER_KEY }); },
+    onMutate: async (arg: A) => {
+      if (!apply) return undefined;
+      // A refetch already on its way would overwrite the change with data from before it.
+      await qc.cancelQueries({ queryKey: LEDGER_KEY });
+      const before = qc.getQueryData<LedgerData>(LEDGER_KEY);
+      if (before) qc.setQueryData<LedgerData>(LEDGER_KEY, apply(before, arg));
+      return { before };
+    },
+    onError: (e, _arg, ctx) => {
+      if (!apply) return;
+      // Undo the optimistic change. With other writes still in flight the refetch after the last one fixes it
+      // instead, so their changes don't vanish meanwhile.
+      if (ctx?.before && qc.isMutating({ mutationKey: LEDGER_KEY }) === 1) qc.setQueryData(LEDGER_KEY, ctx.before);
+      sonner(`Couldn't save: ${errorMessage(e)}`, { duration: 8000 });
+    },
+    // Refresh in the background, once the last of several quick writes is done, so an early refetch
+    // doesn't briefly undo the optimistic changes of writes still in flight.
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: LEDGER_KEY }) === 1) void qc.invalidateQueries({ queryKey: LEDGER_KEY });
+    },
   });
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { useSearchParams } from 'react-router';
 import { useLedger } from '../data/context';
-import { api, useLedgerMutation } from '../data/api';
+import { api, optimistic, useLedgerMutation } from '../data/api';
 import { Header, Money, moneyText, RangePicker, useRange, useUrlText } from '../components/common';
 import { AccountModal } from '../components/AccountModal';
 import { DataTable } from '../components/data-table';
@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { amountFor, balColor, describeTxn, needsCategory, sortTxnsAsc } from '../lib/ledger';
 import { fdate, rangeDates } from '../lib/dates';
-import { errorMessage } from '../lib/format';
 import { ACCOUNT_TYPES, PAYMENTS, type Txn } from '../lib/types';
 import { SearchSelect, catOpts, payeeOpts } from '../components/SearchSelect';
 
@@ -39,10 +38,10 @@ export function Register() {
   const [range, setRange] = useRange('register', 'l90');
   const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState<RowSelectionState>({});
-  const upd = useLedgerMutation(api.updateTxns);
-  const tagM = useLedgerMutation(api.setTxnTags);
-  const delM = useLedgerMutation(api.deleteTxns);
-  const busy = upd.isPending || tagM.isPending || delM.isPending;
+  // Optimistic: the table changes at once; a failure is put back and reported by useLedgerMutation.
+  const upd = useLedgerMutation(api.updateTxns, optimistic.updateTxns);
+  const tagM = useLedgerMutation(api.setTxnTags, optimistic.setTxnTags);
+  const delM = useLedgerMutation(api.deleteTxns, optimistic.deleteTxns);
   const acct = A > 0 ? idx.accMap.get(A) : undefined;
   const needle = q.trim().toLowerCase();
   // One account: its own currency. Every account: rows in their own currency, totals in the display currency.
@@ -162,11 +161,13 @@ export function Register() {
   const plain = sel.filter(t => !t.xfer && !t.splits);
   const noPayee = sel.filter(t => !t.xfer);
   /** Run a bulk change on `changed`, then confirm it with an Undo that puts those transactions back as they were. */
-  async function act(fn: () => Promise<unknown>, changed: Txn[], what: string, deleted = false, skipped = 0, why = '') {
-    try { await fn(); } catch (e) { return toast(errorMessage(e)); }
+  function act(fn: () => Promise<unknown>, changed: Txn[], what: string, deleted = false, skipped = 0, why = '') {
+    const done = fn();
+    done.catch(() => { /* rolled back and reported by useLedgerMutation */ });
     const n = changed.length;
+    // Undo waits for the change to land, so it can't be overtaken by it.
     toast(`${what} ${n} transaction${n === 1 ? '' : 's'}${skipped ? `; skipped ${skipped} (${why})` : ''}`,
-      () => api.restoreTxns({ txns: changed, keepId: !deleted }));
+      () => done.then(() => api.restoreTxns({ txns: changed, keepId: !deleted })));
     clearPick();
   }
   const setCategory = (cat: number) => plain.length
@@ -247,16 +248,16 @@ export function Register() {
             {sel.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 border-b bg-primary/10 px-3.5 py-2 text-[12.5px]" role="toolbar" aria-label="Bulk edit">
                 <b>{sel.length} selected</b>
-                <SearchSelect value="" placeholder="Category…" disabled={!online || busy} ariaLabel="Set category" onChange={v => v && setCategory(+v)} options={allCats} />
-                <SearchSelect value="" placeholder="Payee…" disabled={!online || busy} ariaLabel="Set payee" onChange={v => v && setPayee(+v)}
+                <SearchSelect value="" placeholder="Category…" disabled={!online} ariaLabel="Set category" onChange={v => v && setCategory(+v)} options={allCats} />
+                <SearchSelect value="" placeholder="Payee…" disabled={!online} ariaLabel="Set payee" onChange={v => v && setPayee(+v)}
                   options={[{ value: '0', label: '— No payee —' }, ...payees]} />
-                <select className="select" value="" disabled={!online || busy} aria-label="Set payment" onChange={e => e.target.value && setPayment(e.target.value)}>
+                <select className="select" value="" disabled={!online} aria-label="Set payment" onChange={e => e.target.value && setPayment(e.target.value)}>
                   <option value="">Payment…</option>
                   {PAYMENTS.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
-                <Button variant="outline" size="sm" disabled={!online || busy} onClick={() => changeTags(true)}>Add tag…</Button>
-                <Button variant="outline" size="sm" disabled={!online || busy} onClick={() => changeTags(false)}>Remove tag…</Button>
-                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" disabled={!online || busy} onClick={remove}>Delete</Button>
+                <Button variant="outline" size="sm" disabled={!online} onClick={() => changeTags(true)}>Add tag…</Button>
+                <Button variant="outline" size="sm" disabled={!online} onClick={() => changeTags(false)}>Remove tag…</Button>
+                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" disabled={!online} onClick={remove}>Delete</Button>
                 <span className="flex-1" />
                 <Button variant="link" size="sm" className="h-auto px-0" onClick={clearPick}>Clear selection</Button>
               </div>

@@ -144,6 +144,29 @@ export function describeTxn(t: Txn, amt: number, viewAcc: number, idx: Index) {
   };
 }
 
+/** Sort key for an id: a not-yet-saved transaction (temporary negative id) comes after saved ones of the same day. */
+const idKey = (id: number) => (id < 0 ? Number.MAX_SAFE_INTEGER + id : id);
+
 export function sortTxnsAsc(a: Txn, b: Txn) {
-  return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id;
+  return a.date < b.date ? -1 : a.date > b.date ? 1 : idKey(a.id) - idKey(b.id);
+}
+
+/** " word word ": lower case, runs of anything but a-z0-9 as one space. Mirrors payee_match_text() in SQL. */
+const matchText = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+
+/**
+ * The payee whose longest memo pattern appears in `memo` as whole words, or 0. The same rule as the
+ * database's match_payee() (0006_payee_match.sql), so a new transaction shows its payee before the refetch.
+ */
+export function matchPayee(payees: Payee[], memo: string): number {
+  const text = matchText(memo);
+  let best = 0, bestLen = 0;
+  for (const p of payees) {
+    for (const m of p.match) {
+      const pm = matchText(m);
+      if (pm === '  ' || !text.includes(pm)) continue;
+      if (pm.length > bestLen || (pm.length === bestLen && p.id < best)) { best = p.id; bestLen = pm.length; }
+    }
+  }
+  return best;
 }

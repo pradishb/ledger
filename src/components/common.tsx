@@ -305,6 +305,8 @@ export function SheetDialog({ title, head, children, foot, onClose, width = 660,
   return (
     <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
       <DialogContent showCloseButton={false} aria-describedby={undefined} style={{ maxWidth: `min(${width}px, calc(100% - 2rem))` }}
+        // Tapping a toast (its Undo, or to dismiss it) isn't a click outside: keep the dialog open.
+        onInteractOutside={e => { if ((e.detail.originalEvent.target as HTMLElement | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault(); }}
         className={cn('flex max-h-[calc(100dvh-32px)] flex-col gap-0 overflow-hidden rounded-[10px] bg-card p-0 shadow-[var(--shadow)]',
           'max-[760px]:h-dvh max-[760px]:max-h-none max-[760px]:!max-w-none max-[760px]:rounded-none max-[760px]:border-0')}>
         <Body className="contents" onSubmit={onSubmit ? e => { e.preventDefault(); onSubmit(); } : undefined}>

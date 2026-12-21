@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLedger } from '../data/context';
-import { api, useLedgerMutation, type TxnPayload } from '../data/api';
-import { centsOr0, centsToInput, currencySymbol, errorMessage, fmt, parseMoney } from '../lib/format';
+import { api, optimistic, useLedgerMutation, type TxnPayload } from '../data/api';
+import { centsOr0, centsToInput, currencySymbol, fmt, parseMoney } from '../lib/format';
 import { PAYMENTS } from '../lib/types';
 import type { Account, CatType, Txn } from '../lib/types';
 import type { Index } from '../lib/ledger';
@@ -116,9 +116,10 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
   const { data, idx, today, online, toast } = useLedger();
   const [d, setDraft] = useState(initial);
   const [err, setErr] = useState('');
-  const saveM = useLedgerMutation(api.saveTxn);
-  const delM = useLedgerMutation(api.deleteTxn);
-  const busy = saveM.isPending || delM.isPending;
+  // Both update the cached ledger at once, so the modal closes without waiting for the server;
+  // a failed write is put back and reported as a toast by useLedgerMutation.
+  const saveM = useLedgerMutation(api.saveTxn, optimistic.saveTxn);
+  const delM = useLedgerMutation(api.deleteTxn, optimistic.deleteTxn);
 
   const setD = (patch: Partial<Draft>) => { setDraft(x => ({ ...x, ...patch })); setErr(''); };
   const isX = d.type === 'xfer';
@@ -141,45 +142,40 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
 
   const onPayee = (val: string) => setD({ payee: val });
 
-  async function save(keep: boolean) {
+  function save(keep: boolean) {
     const p = toPayload(d, idx);
     if (typeof p === 'string') return setErr(p);
     // What it was before, so Undo can put it back (or, for a new one, delete it).
     const before = d.id ? data.txns.find(t => t.id === d.id) : undefined;
-    try {
-      const id = await saveM.mutateAsync(p);
-      toast(d.id ? 'Transaction updated' : 'Transaction added',
-        before ? () => api.restoreTxns({ txns: [before], keepId: true }) : id ? () => api.deleteTxn(id) : undefined);
-      if (keep) setDraft(blankDraft(accounts, today, { type: d.type, date: d.date, acc: d.acc, pay: d.pay }));
-      else onClose();
-    } catch (e) {
-      setErr(errorMessage(e));
-    }
+    const saved = saveM.mutateAsync(p);
+    saved.catch(() => { /* rolled back and reported by useLedgerMutation */ });
+    // Undo waits for the save to land, so it can't be overtaken by it (and a new one needs its real id).
+    toast(d.id ? 'Transaction updated' : 'Transaction added',
+      before ? () => saved.then(() => api.restoreTxns({ txns: [before], keepId: true })) : () => saved.then(id => api.deleteTxn(id)));
+    if (keep) setDraft(blankDraft(accounts, today, { type: d.type, date: d.date, acc: d.acc, pay: d.pay }));
+    else onClose();
   }
 
-  async function del() {
+  function del() {
     if (!confirm('Delete this transaction?')) return;
     const before = data.txns.find(t => t.id === d.id);
-    try {
-      await delM.mutateAsync(d.id);
-      toast('Transaction deleted', before && (() => api.restoreTxns({ txns: [before], keepId: false })));
-      onClose();
-    } catch (e) {
-      setErr(errorMessage(e));
-    }
+    const deleted = delM.mutateAsync(d.id);
+    deleted.catch(() => { /* rolled back and reported by useLedgerMutation */ });
+    toast('Transaction deleted', before && (() => deleted.then(() => api.restoreTxns({ txns: [before], keepId: false }))));
+    onClose();
   }
 
   return (
-    <SheetDialog title={d.id ? 'Edit transaction' : 'New transaction'} onClose={onClose} onSubmit={() => { if (!busy && online) save(false); }}
+    <SheetDialog title={d.id ? 'Edit transaction' : 'New transaction'} onClose={onClose} onSubmit={() => { if (online) save(false); }}
       head={<Seg className="md" value={d.type}
         options={[['exp', 'Expense'], ['inc', 'Income'], ['xfer', 'Transfer']] as const}
         onChange={k => setD({ type: k, cat: '0', xfer: d.xfer === d.acc ? otherAccount(accounts, d.acc) : d.xfer })} />}
       foot={<>
-        {d.id > 0 && <button type="button" className="btn danger" onClick={del} disabled={busy || !online}>Delete</button>}
+        {d.id > 0 && <button type="button" className="btn danger" onClick={del} disabled={!online}>Delete</button>}
         <div className="spacer" />
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        {!d.id && <button type="button" className="btn" onClick={() => save(true)} disabled={busy || !online}>Save and add another</button>}
-        <button className="btn-primary" disabled={busy || !online}>Save</button>
+        {!d.id && <button type="button" className="btn" onClick={() => save(true)} disabled={!online}>Save and add another</button>}
+        <button className="btn-primary" disabled={!online}>Save</button>
       </>}>
           <div className="form-grid">
             <label className="field">Date

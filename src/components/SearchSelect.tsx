@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { Popover as P } from 'radix-ui';
+import { Dialog as D, Popover as P } from 'radix-ui';
 import type { Index } from '../lib/ledger';
+import { useIsMobile } from '../data/hooks';
 
 /** One choice. Options with the same `group` are listed under that heading, in order. */
 export interface Opt {
@@ -15,8 +16,29 @@ export interface Opt {
 }
 
 /**
+ * The part of the screen the user can see: on iOS the on-screen keyboard shrinks the visual viewport but
+ * not the layout viewport (in Safari and in the installed app), so `100dvh` and `bottom: 0` end up behind
+ * the keyboard. Null where the browser has no visualViewport, or while `active` is false.
+ */
+function useVisualViewport(active: boolean) {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!active || !vv) return;
+    const update = () => setBox(b => (b && b.top === vv.offsetTop && b.height === vv.height ? b : { top: vv.offsetTop, height: vv.height }));
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); };
+  }, [active]);
+  return active ? box : null;
+}
+
+/**
  * A dropdown with a search box, for long lists (categories, payees, accounts). It looks like the
  * app's other dropdowns; open it and type to narrow the list, use the arrow keys and Enter to pick.
+ * On a phone it opens as a sheet with the search box at the top of the screen and the list filling
+ * the space down to the keyboard, so typing never hides the options behind the keyboard.
  */
 export function SearchSelect({ value, onChange, options, placeholder = 'Chooseâ€¦', className = 'select', disabled, title, style, ariaLabel }: {
   value: string;
@@ -33,6 +55,8 @@ export function SearchSelect({ value, onChange, options, placeholder = 'Chooseâ€
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile();
+  const vv = useVisualViewport(open && isMobile);
 
   const current = options.find(o => o.value === value);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -66,33 +90,62 @@ export function SearchSelect({ value, onChange, options, placeholder = 'Chooseâ€
   };
 
   let lastGroup: string | undefined;
+  const trigger = (
+    <button type="button" className={`${className} ss-trigger`} style={style} title={title ?? current?.label} aria-label={ariaLabel} disabled={disabled}>
+      <span className={current ? '' : 'ss-ph'}>{current ? current.label : placeholder}</span>
+    </button>
+  );
+  const search = (
+    <input className="input ss-search" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey}
+      placeholder="Searchâ€¦" aria-label="Search" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" />
+  );
+  const items = (
+    <div className="ss-list" ref={list} role="listbox">
+      {shown.map(o => {
+        const head = o.group && o.group !== lastGroup ? <div className="ss-group" key={'g:' + o.group}>{o.group}</div> : null;
+        lastGroup = o.group;
+        const i = pickable.indexOf(o);
+        return [head,
+          <div key={o.value + ':' + (o.group ?? '')} role="option" aria-selected={o.value === value} aria-disabled={o.disabled}
+            data-active={i === active && !o.disabled} className={`ss-opt${o.indent ? ' ss-sub' : ''}${o.disabled ? ' ss-off' : ''}${o.value === value ? ' ss-cur' : ''}`}
+            onMouseMove={() => { if (!o.disabled && i !== active) setActive(i); }}
+            onClick={() => { if (!o.disabled) pick(o); }}>
+            {o.label}
+          </div>];
+      })}
+      {!pickable.length && <div className="ss-none">No matches</div>}
+    </div>
+  );
+  const focusSearch = (e: Event) => { e.preventDefault(); (e.currentTarget as HTMLElement).querySelector('input')?.focus(); };
+
+  if (isMobile) {
+    // Pinned to the visible part of the screen (see useVisualViewport); the CSS falls back to the full height.
+    return (
+      <D.Root open={open} onOpenChange={setOpen}>
+        <D.Trigger asChild>{trigger}</D.Trigger>
+        <D.Portal>
+          <D.Overlay className="ss-overlay" />
+          <D.Content className="ss-sheet" aria-describedby={undefined} onOpenAutoFocus={focusSearch}
+            style={vv ? { top: vv.top, height: vv.height } : undefined}>
+            <D.Title className="sr-only">{ariaLabel ?? placeholder}</D.Title>
+            <div className="ss-sheet-head">
+              {search}
+              <D.Close className="btn">Cancel</D.Close>
+            </div>
+            {items}
+          </D.Content>
+        </D.Portal>
+      </D.Root>
+    );
+  }
+
   return (
     <P.Root open={open} onOpenChange={setOpen}>
-      <P.Trigger asChild disabled={disabled}>
-        <button type="button" className={`${className} ss-trigger`} style={style} title={title ?? current?.label} aria-label={ariaLabel}>
-          <span className={current ? '' : 'ss-ph'}>{current ? current.label : placeholder}</span>
-        </button>
-      </P.Trigger>
+      <P.Trigger asChild>{trigger}</P.Trigger>
       <P.Portal>
-        <P.Content className="ss-pop" align="start" sideOffset={4} collisionPadding={8}
-          onOpenAutoFocus={e => { e.preventDefault(); (e.currentTarget as HTMLElement).querySelector('input')?.focus(); }}>
-          <input className="input ss-search" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey}
-            placeholder="Searchâ€¦" aria-label="Search" autoComplete="off" spellCheck={false} />
-          <div className="ss-list" ref={list} role="listbox">
-            {shown.map(o => {
-              const head = o.group && o.group !== lastGroup ? <div className="ss-group" key={'g:' + o.group}>{o.group}</div> : null;
-              lastGroup = o.group;
-              const i = pickable.indexOf(o);
-              return [head,
-                <div key={o.value + ':' + (o.group ?? '')} role="option" aria-selected={o.value === value} aria-disabled={o.disabled}
-                  data-active={i === active && !o.disabled} className={`ss-opt${o.indent ? ' ss-sub' : ''}${o.disabled ? ' ss-off' : ''}${o.value === value ? ' ss-cur' : ''}`}
-                  onMouseMove={() => { if (!o.disabled && i !== active) setActive(i); }}
-                  onClick={() => { if (!o.disabled) pick(o); }}>
-                  {o.label}
-                </div>];
-            })}
-            {!pickable.length && <div className="ss-none">No matches</div>}
-          </div>
+        <P.Content className="ss-pop" align="start" sideOffset={4} collisionPadding={8} onOpenAutoFocus={focusSearch}>
+          {search}
+          {items}
         </P.Content>
       </P.Portal>
     </P.Root>

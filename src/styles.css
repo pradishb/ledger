@@ -108,6 +108,18 @@ select.select:hover:not(:disabled) { border-color: var(--ink3); }
 .ss-opt[data-active='true'] { background: var(--hover); }
 .ss-opt.ss-cur { background: var(--sel); font-weight: 600; }
 .ss-opt.ss-off { cursor: default; color: var(--ink3); }
+/* Phones: a sheet from the top of the screen down to the keyboard. SearchSelect sets top and height from
+   window.visualViewport, which shrinks when the iOS keyboard opens (the layout viewport, and so 100dvh, doesn't). */
+.ss-overlay { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / .3); }
+.ss-sheet { position: fixed; left: 0; right: 0; top: 0; height: 100dvh; z-index: 61; display: flex; flex-direction: column;
+  background: var(--panel); color: var(--ink); outline: none; overscroll-behavior: contain; }
+.ss-sheet-head { display: flex; gap: 8px; align-items: center; flex: none; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid var(--line); }
+.ss-sheet .ss-search { flex: 1; min-width: 0; height: 40px; }
+.ss-sheet .ss-search + .btn { height: 40px; flex: none; }
+.ss-sheet .ss-list { flex: 1; min-height: 0; max-height: none; padding: 4px 6px env(safe-area-inset-bottom); }
+.ss-sheet .ss-opt { padding: 11px 10px; font-size: 15px; }
+.ss-sheet .ss-opt.ss-sub { padding-left: 28px; }
+.ss-sheet .ss-none { padding: 12px 10px; }
 .ss-none { padding: 10px 8px; color: var(--ink3); font-size: 13px; }
 select.select:disabled { cursor: default; opacity: .6; }
 /* In forms, a dropdown's value matches the text fields beside it. */
@@ -312,3 +324,6 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
 .chart-legend { padding: 8px 14px 0; }
 .dash3 .panel { overflow: visible; }
 .dash3 .panel-head { border-radius: 8px 8px 0 0; }
+
+/* A modal dialog turns off pointer events on <body>; toasts (their Undo, tap or swipe to dismiss) still need them. */
+[data-sonner-toast][data-visible='true'] { pointer-events: auto; }

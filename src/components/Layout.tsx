@@ -56,12 +56,24 @@ export function Layout({ onSignOut, email }: { onSignOut: () => void; email: str
     setModal({ draft: blankDraft(shown, today, {}, curAcc), n: Date.now() });
   }, [data, today, curAcc, toast]);
   const openEdit = useCallback((t: Txn) => {
+    // A negative id is a new transaction shown before the server has saved it (optimistic update).
+    if (t.id < 0) return toast('Still saving this one, try again in a moment');
     if (data) setModal({ draft: draftFromTxn(t, data.accounts), n: Date.now() });
-  }, [data]);
+  }, [data, toast]);
   const closeModal = useCallback(() => setModal(null), []);
   // A page can claim N for its own main action, such as New account on the Accounts page.
   const newShortcut = useRef<(() => void) | null>(null);
   const setNewShortcut = useCallback((fn: (() => void) | null) => { newShortcut.current = fn; }, []);
+
+  // Tapping a toast (anywhere but its Undo button) dismisses it; swiping it away works too.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.('[data-sonner-toast]') && !el.closest('button')) sonner.dismiss();
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -128,8 +140,10 @@ export function Layout({ onSignOut, email }: { onSignOut: () => void; email: str
         <button className="fab" onClick={openAdd} disabled={!online} aria-label="New transaction">+</button>
 
         {modal && <TxnModal key={modal.n} initial={modal.draft} onClose={closeModal} />}
-        {/* Above the phone tab bar; bottom centre on desktop. */}
-        <Toaster theme={theme} position="bottom-center" duration={2600} mobileOffset={{ bottom: 'calc(84px + env(safe-area-inset-bottom))' }} />
+        {/* Bottom centre on desktop. On phones at the top, below the status bar, so a toast never covers the
+            + button or the tab bar (which would block adding the next transaction); swipe up or tap to dismiss. */}
+        <Toaster theme={theme} position={isMobile ? 'top-center' : 'bottom-center'} duration={2600}
+          mobileOffset={{ top: 'calc(8px + env(safe-area-inset-top))' }} />
       </div>
     </LedgerContext.Provider>
   );
