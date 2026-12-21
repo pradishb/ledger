@@ -272,13 +272,17 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
 
   .tabbar {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-    padding: 4px 4px env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line);
+    /* The full home-indicator inset (~34px) leaves the tabs floating; iOS's own tab bars sit lower. */
+    padding: 4px 4px max(4px, calc(env(safe-area-inset-bottom) - 14px)); background: var(--panel); border-top: 1px solid var(--line);
   }
+  /* In the installed iOS app the viewport can end a little above the screen's bottom edge; paint whatever is
+     below the bar in the bar's colour, not the page background. */
+  .tabbar::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--panel); }
   .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; color: var(--ink3); text-decoration: none; font-size: 10.5px; font-weight: 500; }
   .tab svg { width: 22px; height: 22px; }
   .tab.active { color: var(--acc); }
   .fab {
-    display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 11;
+    display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 11;
     width: 54px; height: 54px; border: 0; border-radius: 16px; background: var(--acc); color: var(--accInk); box-shadow: var(--shadow); font-size: 28px; line-height: 1;
   }
 
