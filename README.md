@@ -81,14 +81,16 @@ it signs in to Ledger once, shows every change, and applies them when you press 
 - Rows are matched by Superwallet's ids in Info, so syncing twice changes nothing. Categories, payees and memos
   you set are kept; new payments take the category last used for the same merchant.
 - Pending payments carry the tag `pending` until they settle. A cancelled hold (VOID) keeps only its fees, and a
-  failed payment has no rows. Missing top-ups are added.
+  failed payment has no rows. A refund is money in, with the category of the payment it refunds. Missing top-ups
+  are added.
 - Superwallet's bank holds extra money while payments are pending, and that never appears in its transactions.
   The sync keeps one row with Info `superwallet:hold` for the difference between Superwallet's balance and
   everything else, so the account always shows Superwallet's balance. It goes once the hold is released.
 - The wallet: USDT/USDC transfers are matched by transaction hash. A card top-up is a transfer to the card account
   plus a row for Superwallet's fee (2.1%); other transfers are income or spending, with the category last used for
   that address. Its balance is checked against what the wallet holds on BNB Chain (read from a public node); a
-  difference is reported, since it means some history isn't loaded.
+  difference is reported, since it means some history isn't loaded. A few cents of rounding (transfers have
+  fractions of a cent) go in one row with Info `superwallet:rounding`.
 
 ## Importing from HomeBank
 

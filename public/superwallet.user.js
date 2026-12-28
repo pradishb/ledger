@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.6.1
+// @version      2.7.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -27,6 +27,7 @@
 // - Pending payments carry the tag "pending" until they settle; then the tag goes and the amount
 //   becomes the settled one.
 // - A cancelled hold (VOID) keeps only its fees; a failed payment has no rows.
+// - A refund (REFUND) is money in, with the category of the payment it refunds; the payment stays.
 // - Top-ups are matched to the transfer from your Superwallet wallet; missing ones are added.
 // - Superwallet's bank can hold money back (e.g. a deposit retention), and that hold never appears
 //   in its transaction list. So the sync keeps one "bank hold" row: Superwallet's balance minus
@@ -39,7 +40,8 @@
 //   by its transaction hash. A top-up to the card is a transfer to the card account plus a row for
 //   Superwallet's fee; other transfers are income or spending, with the category last used for that
 //   address. The wallet's balance is checked against what it holds on BNB Chain; a difference means
-//   some history isn't loaded, so it's reported rather than papered over.
+//   some history isn't loaded, so it's reported rather than papered over. The exception is a few cents
+//   of rounding (transfers have fractions of a cent, Ledger doesn't): one "rounding" row covers that.
 
 (function () {
   'use strict';
@@ -47,6 +49,7 @@
   const SUPABASE_URL = 'https://gziwnkbcxsrbxfnyovge.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_pr20nDp1uX5ubtAF1J6Yjg_a1faSqWB';
   const HOLD_INFO = 'superwallet:hold';
+  const ROUNDING_INFO = 'superwallet:rounding';
   const FEE_CATEGORY = 'Banking Charges';
   // Ledger account ids, so renaming the accounts doesn't break the sync.
   const WALLET_ACCOUNT_ID = 187;
@@ -171,32 +174,36 @@
       const payRows = mine.filter(r => !isFeeRow(r)), feeRows = mine.filter(isFeeRow);
       const merchant = merchantOf(p.merchantName);
       const local = p.currency && p.currency !== p.authorizedCurrency ? ` · ${p.currency} ${Number(p.amount).toLocaleString('en-US')}` : '';
-      const memo = merchant + local;
+      const refund = p.type === 'REFUND';
+      const memo = merchant + (refund ? ' · refund' : '') + local;
       const fee = cents(p.fee), xb = cents(p.crossBoardFee);
       const feeNote = [fee && `card fee ${(fee / 100).toFixed(2)}`, xb && `cross-border ${(xb / 100).toFixed(2)}`].filter(Boolean).join(' + ');
       const date = localDate(Number(p.transactionTime) || now);
       const ok = p.status === 'SUCCESS' || p.status === 'AUTHORIZED';
       const pending = p.status === 'AUTHORIZED';
-      if (p.type !== 'AUTH' && p.type !== 'VOID') { unknownTypes.add(p.type); mine.forEach(r => touched.add(r.id)); continue; }
+      if (p.type !== 'AUTH' && p.type !== 'VOID' && !refund) { unknownTypes.add(p.type); mine.forEach(r => touched.add(r.id)); continue; }
       if (payRows.length > 1 || feeRows.length > 1) {
         warnings.push(`${memo}: Ledger has ${mine.length} rows for this payment; left as they are.`);
         mine.forEach(r => touched.add(r.id));
         continue;
       }
       // The amount itself: only for a payment that went through and wasn't cancelled.
-      const settled = p.status === 'SUCCESS' && cents(p.settleAmount) > 0 ? cents(p.settleAmount) : cents(p.authorizedAmount);
-      const payWanted = p.type === 'AUTH' && ok && !voided.has(p.tradeNo);
+      // A refund's amount counts as money in, whichever sign Superwallet gives it.
+      const size = v => refund ? Math.abs(cents(v)) : cents(v);
+      const settled = p.status === 'SUCCESS' && size(p.settleAmount) > 0 ? size(p.settleAmount) : size(p.authorizedAmount);
+      const payWanted = (p.type === 'AUTH' || refund) && ok && !voided.has(p.tradeNo);
       if (payWanted && (settled > 0 || payRows[0])) {
-        want(payRows[0], { date, amount_cents: -settled, memo, info: p.tradeNo, category_id: catOf.get(merchant) || null, tags: pending ? ['pending'] : [] },
-          pending ? 'new pending payment' : 'new payment');
+        const refunded = refund && p.originTradeNo && (byInfo.get(p.originTradeNo) || []).find(r => r.account_id === card && !isFeeRow(r));
+        want(payRows[0], { date, amount_cents: refund ? settled : -settled, memo, info: p.tradeNo, category_id: (refunded && refunded.category_id) || catOf.get(merchant) || null, tags: pending ? ['pending'] : [] },
+          `new ${pending ? 'pending ' : ''}${refund ? 'refund' : 'payment'}`);
       } else if (payRows[0]) {
-        drop(payRows[0], p.status === 'FAILED' ? 'payment failed' : voided.has(p.tradeNo) ? 'hold was cancelled (void)' : `payment is ${p.status}`);
+        drop(payRows[0], p.status === 'FAILED' ? `${refund ? 'refund' : 'payment'} failed` : voided.has(p.tradeNo) ? 'hold was cancelled (void)' : `${refund ? 'refund' : 'payment'} is ${p.status}`);
       }
       // Its fees: kept for a cancelled hold too, since they were charged.
       const feeWanted = ok && fee + xb > 0;
       if (feeWanted) {
         want(feeRows[0], { date, amount_cents: -(fee + xb), memo: `${memo} · fee (${feeNote})`, info: p.tradeNo, category_id: feeCat || null, tags: pending ? ['pending'] : [] },
-          p.type === 'VOID' ? 'fee for cancelling a hold' : 'fees of a new payment');
+          p.type === 'VOID' ? 'fee for cancelling a hold' : `fees of a new ${refund ? 'refund' : 'payment'}`);
       } else if (feeRows[0]) {
         drop(feeRows[0], 'no fee was charged');
       }
@@ -349,8 +356,26 @@
     }
     if (skipped.size) notes.push(`Transfers of ${[...skipped].join(', ')} aren't dollars and are left out.`);
 
-    const after = applyTo(rows, ops);
-    const ledgerCents = Number(ledger.walletOpening || 0) + after.reduce((s, r) => s + effect(r, wallet), 0);
+    let after = applyTo(rows, ops);
+    const total = list => Number(ledger.walletOpening || 0) + list.reduce((s, r) => s + effect(r, wallet), 0);
+    if (chainCents != null) {
+      // Each transfer, and the on-chain balance itself, is rounded by up to half a cent.
+      const synced = after.filter(r => r.info !== ROUNDING_INFO);
+      const transfers = new Set(synced.filter(r => effect(r, wallet) && /^0x/i.test(r.info || '')).map(r => r.info.toLowerCase())).size;
+      const gap = chainCents - total(synced);
+      const row = rows.find(r => r.account_id === wallet && r.info === ROUNDING_INFO);
+      if (Math.abs(gap) <= (transfers + 1) / 2) {
+        if (!gap && row) ops.push({ kind: 'delete', id: row.id, before: row, why: 'no rounding difference left' });
+        else if (gap && !row) {
+          const date = synced.filter(r => effect(r, wallet)).map(r => r.date).sort().pop() || localDate(now);
+          insert({ amount_cents: gap, date, info: ROUNDING_INFO, memo: 'Rounding: transfers have fractions of a cent', category_id: feeCat }, 'rounding difference to the on-chain balance');
+        } else if (gap && Number(row.amount_cents) !== gap) {
+          ops.push({ kind: 'update', id: row.id, patch: { amount_cents: gap }, before: row, why: 'rounding changed' });
+        }
+        after = applyTo(rows, ops);
+      }
+    }
+    const ledgerCents = total(after);
     const balance = chainCents == null ? null : { chain: chainCents, ledger: ledgerCents, gap: chainCents - ledgerCents };
     if (balance && balance.gap) {
       warnings.push(`Ledger's wallet is ${money(Math.abs(balance.gap))} ${balance.gap > 0 ? 'below' : 'above'} what the wallet holds on-chain. Some transfers may not be loaded: open the Dashboard and scroll through its history, then sync again.`);
@@ -385,7 +410,7 @@
     return [...out.values()];
   }
 
-  const Sync = { collect, plan, planWallet, effect, applyTo, localDate, money, weiCents, HOLD_INFO, BSC_DOLLARS };
+  const Sync = { collect, plan, planWallet, effect, applyTo, localDate, money, weiCents, HOLD_INFO, ROUNDING_INFO, BSC_DOLLARS };
   if (typeof module === 'object' && module.exports) { module.exports = Sync; return; }
 
   // ---------------------------------------------------------------------------------------------
