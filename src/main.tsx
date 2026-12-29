@@ -13,6 +13,7 @@ import { supabase } from './data/supabase';
 import { applyTheme, forgetSession, hadSession, initialTheme, useOnline, useSession } from './data/hooks';
 import { Login } from './components/Login';
 import { AppRoutes } from './routes';
+import { markInstalled } from './lib/installed';
 
 const MONTH = 1000 * 60 * 60 * 24 * 30;
 const CACHE_KEY = 'ledger.cache';
@@ -32,6 +33,7 @@ const persister = createAsyncStoragePersister({
 });
 
 applyTheme(initialTheme());
+markInstalled();
 
 function App() {
   const { session, loading } = useSession();

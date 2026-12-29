@@ -1,9 +1,20 @@
+// @ts-expect-error The app's tsconfig leaves out Node's types; only this file runs in Node.
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/** Short commit id, with a + when the build has uncommitted changes. Shown on the More page. */
+function commit() {
+  try {
+    const run = (cmd: string) => execSync(cmd, { encoding: 'utf8' }).trim();
+    return run('git rev-parse --short HEAD') + (run('git status --porcelain --untracked-files=no') ? '+' : '');
+  } catch { return 'unknown'; }
+}
+
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify({ commit: commit(), time: new Date().toISOString() }) },
   resolve: { alias: { '@': '/src' } },
   plugins: [
     react(),

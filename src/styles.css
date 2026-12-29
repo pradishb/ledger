@@ -359,11 +359,11 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
 
 }
 /* Installed app on a phone: right after launch iOS makes the viewport (100dvh, and the box position: fixed uses)
-   too short by the status bar's height until something scrolls, which left a gap under the tab bar. 100vh is the
-   whole screen from the start, so size the shell with it and pin the tab bar and + button to the shell. */
-@media (display-mode: standalone) and (max-width: 760px) {
-  .app { position: relative; height: 100vh; }
-  .tabbar, .fab { position: absolute; }
+   too short by the status bar's height until something scrolls, which left a gap under the tab bar. Size the shell with the
+   screen's own height and pin the tab bar and + button to it. src/lib/installed.ts sets the class and --app-h. */
+@media (max-width: 760px) {
+  .installed .app { position: relative; height: var(--app-h, 100vh); }
+  .installed :is(.tabbar, .fab) { position: absolute; }
 }
 .disp-cur { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 10px; }
 
