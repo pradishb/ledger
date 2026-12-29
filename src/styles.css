@@ -333,9 +333,6 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
     /* The full home-indicator inset (~34px) leaves the tabs floating; iOS's own tab bars sit lower. */
     padding: 4px 4px max(4px, calc(env(safe-area-inset-bottom) - 14px)); background: var(--panel); border-top: 1px solid var(--line);
   }
-  /* In the installed iOS app the viewport can end a little above the screen's bottom edge; paint whatever is
-     below the bar in the bar's colour, not the page background. */
-  .tabbar::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--panel); }
   .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; color: var(--ink3); text-decoration: none; font-size: 10.5px; font-weight: 500; }
   .tab svg { width: 22px; height: 22px; }
   .tab.active { color: var(--acc); }
@@ -360,6 +357,13 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
   .split-line { grid-template-columns: minmax(0, 1fr) 100px 32px; }
   .split-line .select { grid-column: 1 / -1; }
 
+}
+/* Installed app on a phone: right after launch iOS makes the viewport (100dvh, and the box position: fixed uses)
+   too short by the status bar's height until something scrolls, which left a gap under the tab bar. 100vh is the
+   whole screen from the start, so size the shell with it and pin the tab bar and + button to the shell. */
+@media (display-mode: standalone) and (max-width: 760px) {
+  .app { position: relative; height: 100vh; }
+  .tabbar, .fab { position: absolute; }
 }
 .disp-cur { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 10px; }
 
