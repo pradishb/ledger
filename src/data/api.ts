@@ -44,7 +44,7 @@ interface CategoryRow { id: number; name: string; parent_id: number | null; type
 interface PayeeRow { id: number; name: string; match: string[] | null }
 interface SplitRow { position: number; category_id: number; memo: string; amount_cents: number }
 interface TxnRow {
-  id: number; date: string; account_id: number; transfer_account_id: number | null; amount_cents: number;
+  id: number; date: string; time: string | null; account_id: number; transfer_account_id: number | null; amount_cents: number;
   transfer_amount_cents: number | null;
   payment: string; info: string; payee_id: number | null; category_id: number | null; memo: string;
   tags: string[]; transaction_splits: SplitRow[];
@@ -63,7 +63,7 @@ export async function fetchLedger(): Promise<LedgerData> {
     fetchAll<PayeeRow>((a, b, n) => supabase.from('payees').select('id,name,match', countIf(n)).order('id').range(a, b)),
     fetchAll<TxnRow>((a, b, n) =>
       supabase.from('transactions')
-        .select('id,date,account_id,transfer_account_id,amount_cents,transfer_amount_cents,payment,info,payee_id,category_id,memo,tags,transaction_splits(position,category_id,memo,amount_cents)', countIf(n))
+        .select('id,date,time,account_id,transfer_account_id,amount_cents,transfer_amount_cents,payment,info,payee_id,category_id,memo,tags,transaction_splits(position,category_id,memo,amount_cents)', countIf(n))
         .order('id').range(a, b)),
   ]);
   return {
@@ -73,7 +73,7 @@ export async function fetchLedger(): Promise<LedgerData> {
     cats: cats.map((r): Category => ({ id: r.id, name: r.name, parent: r.parent_id ?? 0, type: r.type, color: r.color })),
     payees: payees.map((r): Payee => ({ id: r.id, name: r.name, match: r.match ?? [] })),
     txns: txns.map((r): Txn => ({
-      id: r.id, date: r.date, acc: r.account_id, xfer: r.transfer_account_id ?? 0, amount: Number(r.amount_cents),
+      id: r.id, date: r.date, time: r.time?.slice(0, 5) ?? null, acc: r.account_id, xfer: r.transfer_account_id ?? 0, amount: Number(r.amount_cents),
       xamt: r.transfer_amount_cents == null ? null : Number(r.transfer_amount_cents),
       pay: r.payment, info: r.info, payee: r.payee_id ?? 0, cat: r.category_id ?? 0, memo: r.memo,
       tags: r.tags ?? [],
@@ -93,6 +93,7 @@ const check = <T extends { error: unknown }>(res: T) => {
 export interface TxnPayload {
   id: number | null;
   date: string;
+  time: string | null;
   account_id: number;
   transfer_account_id: number | null;
   amount_cents: number;
@@ -110,6 +111,7 @@ export interface TxnPayload {
 export const txnPayload = (t: Txn, keepId: boolean): TxnPayload => ({
   id: keepId ? t.id : null,
   date: t.date,
+  time: t.time ?? null,
   account_id: t.acc,
   transfer_account_id: t.xfer || null,
   amount_cents: t.amount,
@@ -191,7 +193,7 @@ function txnFromPayload(p: TxnPayload, id: number, payees: Payee[], old?: Txn): 
   // The database trigger fills in a missing payee from the memo on insert, and on update when the memo changed.
   if (!payee && !p.transfer_account_id && p.memo && (!old || old.memo !== p.memo)) payee = matchPayee(payees, p.memo);
   return {
-    id, date: p.date, acc: p.account_id, xfer: p.transfer_account_id ?? 0, amount: p.amount_cents, xamt: p.transfer_amount_cents,
+    id, date: p.date, time: p.time, acc: p.account_id, xfer: p.transfer_account_id ?? 0, amount: p.amount_cents, xamt: p.transfer_amount_cents,
     pay: p.payment, info: p.info, payee, cat: p.category_id ?? 0, memo: p.memo, tags: p.tags,
     splits: p.splits.length ? p.splits.map(s => ({ cat: s.category_id, memo: s.memo, amount: s.amount_cents })) : null,
   };

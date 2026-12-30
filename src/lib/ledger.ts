@@ -147,8 +147,11 @@ export function describeTxn(t: Txn, amt: number, viewAcc: number, idx: Index) {
 /** Sort key for an id: a not-yet-saved transaction (temporary negative id) comes after saved ones of the same day. */
 const idKey = (id: number) => (id < 0 ? Number.MAX_SAFE_INTEGER + id : id);
 
+/** Oldest first. Within a day, those without a time come first, then by time, then in the order they were added. */
 export function sortTxnsAsc(a: Txn, b: Txn) {
-  return a.date < b.date ? -1 : a.date > b.date ? 1 : idKey(a.id) - idKey(b.id);
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  const x = a.time ?? '', y = b.time ?? '';
+  return x < y ? -1 : x > y ? 1 : idKey(a.id) - idKey(b.id);
 }
 
 /** " word word ": lower case, runs of anything but a-z0-9 as one space. Mirrors payee_match_text() in SQL. */

@@ -45,6 +45,8 @@ export interface Split {
 export interface Txn {
   id: number;
   date: string;
+  /** Local time of day, "HH:MM"; null when it isn't known. */
+  time: string | null;
   acc: number;
   /** Destination account for transfers, else 0. */
   xfer: number;

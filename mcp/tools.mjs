@@ -9,6 +9,7 @@ import {
 const json = o => ({ content: [{ type: 'text', text: JSON.stringify(o, null, 1) }] });
 const ref = z.union([z.number().int(), z.string()]);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour');
 const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
 
 const filterShape = {
@@ -36,6 +37,7 @@ const filterSchema = z.object(filterShape);
 const splitSchema = z.object({ category: ref, amount: z.number(), memo: z.string().optional() });
 const txnShape = {
   date: date.optional().describe('Default today'),
+  time: time.optional().describe('Local time of day, 24-hour HH:MM. Omit when not known'),
   account: ref.describe('Account the money leaves (negative amount) or enters (positive)'),
   amount: z.number().describe('Major units in the account currency. Negative = expense/out. For transfers, the amount that leaves (sign ignored)'),
   payee: ref.optional().describe('Name or id; a new name creates the payee. Omit to let the memo patterns pick one'),
@@ -110,6 +112,7 @@ async function buildTxn(d, input, base) {
 
   const row = {
     date: input.date ?? base?.date ?? today(),
+    time: has('time') ? input.time : base?.time ?? null,
     account_id: acc.id,
     transfer_account_id: xacc?.id ?? null,
     transfer_amount_cents: xacc ? xcents : null,
@@ -440,7 +443,7 @@ export function registerTools(server, who) {
     });
 
   tool('update_transaction',
-    'Change any fields of one transaction; only the fields you give change. Set category to null to clear it, splits to [] to un-split, transfer_to to null to turn a transfer into a normal row.',
+    'Change any fields of one transaction; only the fields you give change. Set category or time to null to clear it, splits to [] to un-split, transfer_to to null to turn a transfer into a normal row.',
     { id: z.number().int(), ...Object.fromEntries(Object.entries(txnShape).map(([k, v]) => [k, v.optional().nullable()])), create_payee: z.boolean().optional() },
     async ({ id, ...patch }) => {
       const d = await load();
@@ -455,11 +458,11 @@ export function registerTools(server, who) {
     });
 
   tool('bulk_update_transactions',
-    'Apply one change to every transaction matching a filter (or a list of ids): set category/payee/payment/date/account/memo/info, add/remove/replace tags, or find-and-replace in memos. Use dry_run first to see what matches.',
+    'Apply one change to every transaction matching a filter (or a list of ids): set category/payee/payment/date/time/account/memo/info, add/remove/replace tags, or find-and-replace in memos. Use dry_run first to see what matches.',
     { filter: filterSchema.describe('Same filters as search_transactions; at least one is required'),
       set: z.object({
         category: ref.nullable().optional(), payee: ref.nullable().optional(), payment: z.string().optional(),
-        date: date.optional(), account: ref.optional(), memo: z.string().optional(), info: z.string().optional(),
+        date: date.optional(), time: time.nullable().optional(), account: ref.optional(), memo: z.string().optional(), info: z.string().optional(),
         tags: z.array(z.string()).optional(), add_tags: z.array(z.string()).optional(), remove_tags: z.array(z.string()).optional(),
         memo_replace: z.object({ find: z.string(), replace: z.string(), regex: z.boolean().optional() }).optional(),
         create_payee: z.boolean().optional(),
@@ -482,6 +485,7 @@ export function registerTools(server, who) {
       }
       if (set.payment !== undefined) patch.payment = set.payment || 'None';
       if (set.date !== undefined) patch.date = set.date;
+      if (set.time !== undefined) patch.time = set.time;
       if (set.account !== undefined) patch.account_id = resolveAccount(d, set.account).id;
       if (set.memo !== undefined) patch.memo = set.memo;
       if (set.info !== undefined) patch.info = set.info;

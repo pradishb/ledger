@@ -51,25 +51,27 @@ const payees: Payee[] = ['Bhatbhateni', 'Salesberry', 'Himalayan Java', 'Nepal O
 
 const txns: Txn[] = [];
 const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+// Some without a time, like imported ones.
+const someTime = () => (rnd() < 0.3 ? null : `${String(8 + Math.floor(rnd() * 13)).padStart(2, '0')}:${String(Math.floor(rnd() * 60)).padStart(2, '0')}`);
 let id = 1;
 // ?big makes about 6,000 transactions, like a real multi-year ledger, for checking speed.
 const DAYS = q.has('big') ? 2900 : 400;
 for (let n = DAYS; n >= 0; n--) {
-  if (n % 30 === 3) txns.push({ id: id++, date: day(n), acc: 1, xfer: 0, amount: 18500000, xamt: null, pay: 'Bank transfer', info: '', payee: 6, cat: 7, memo: 'Monthly salary', tags: [], splits: null });
-  if (n % 30 === 10) txns.push({ id: id++, date: day(n), acc: 4, xfer: 0, amount: 458300, xamt: null, pay: 'None', info: '', payee: 0, cat: 8, memo: '', tags: [], splits: null });
+  if (n % 30 === 3) txns.push({ id: id++, date: day(n), time: someTime(), acc: 1, xfer: 0, amount: 18500000, xamt: null, pay: 'Bank transfer', info: '', payee: 6, cat: 7, memo: 'Monthly salary', tags: [], splits: null });
+  if (n % 30 === 10) txns.push({ id: id++, date: day(n), time: someTime(), acc: 4, xfer: 0, amount: 458300, xamt: null, pay: 'None', info: '', payee: 0, cat: 8, memo: '', tags: [], splits: null });
   const k = Math.floor(rnd() * 3) + (q.has('big') ? 1 : 0);
   for (let j = 0; j < k; j++) {
     const cat = pick([1, 1, 2, 2, 3, 4, 5, 6, 9]);
     const acc = pick([1, 1, 3, 7]);
     txns.push({
-      id: id++, date: day(n), acc, xfer: 0, amount: -Math.round(20000 + rnd() * (cat === 3 ? 6000000 : 900000)), xamt: null,
+      id: id++, date: day(n), time: someTime(), acc, xfer: 0, amount: -Math.round(20000 + rnd() * (cat === 3 ? 6000000 : 900000)), xamt: null,
       pay: pick(['None', 'Debit card', 'Cash', 'Credit card']), info: '', payee: pick([1, 2, 3, 4, 5, 7, 8]), cat,
       memo: pick(['', '', 'weekly shop', 'with family', 'repair']), tags: rnd() < 0.15 ? ['home'] : [], splits: null,
     });
   }
-  if (n % 45 === 20) txns.push({ id: id++, date: day(n), acc: 1, xfer: 3, amount: -2000000, xamt: null, pay: 'None', info: '', payee: 0, cat: 0, memo: 'ATM', tags: [], splits: null });
+  if (n % 45 === 20) txns.push({ id: id++, date: day(n), time: someTime(), acc: 1, xfer: 3, amount: -2000000, xamt: null, pay: 'None', info: '', payee: 0, cat: 0, memo: 'ATM', tags: [], splits: null });
 }
-txns.push({ id: id++, date: day(60), acc: 1, xfer: 2, amount: -6100000, xamt: 50000, pay: 'Bank transfer', info: '', payee: 0, cat: 0, memo: 'To USD', tags: [], splits: null });
+txns.push({ id: id++, date: day(60), time: null, acc: 1, xfer: 2, amount: -6100000, xamt: 50000, pay: 'Bank transfer', info: '', payee: 0, cat: 0, memo: 'To USD', tags: [], splits: null });
 
 const data: LedgerData = { accounts, cats, payees, txns };
 

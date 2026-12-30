@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.7.0
+// @version      2.8.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -70,6 +70,7 @@
   const cents = v => Math.round(parseFloat(v || 0) * 100);
   const pad = n => String(n).padStart(2, '0');
   const localDate = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const localTime = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const money = c => `${c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toFixed(2)}`;
   const isFeeRow = r => /· fee \(/.test(r.memo || '');
   const merchantOf = name => String(name || '').replace(/\s*\(APPLE\)\s*$/, '').trim();
@@ -160,6 +161,8 @@
       touched.add(existing.id);
       const patch = {};
       if (Number(existing.amount_cents) !== row.amount_cents) patch.amount_cents = row.amount_cents;
+      // Rows from before Ledger kept times get theirs, unless the date was changed by hand.
+      if (!existing.time && row.time && existing.date === row.date) patch.time = row.time;
       const pending = row.tags.includes('pending'), has = existing.tags.includes('pending');
       if (pending !== has) patch.tags = pending ? [...existing.tags, 'pending'] : existing.tags.filter(t => t !== 'pending');
       if (Object.keys(patch).length) ops.push({ kind: 'update', id: existing.id, patch, before: existing, why: whyUpdate(existing, patch) });
@@ -178,7 +181,7 @@
       const memo = merchant + (refund ? ' · refund' : '') + local;
       const fee = cents(p.fee), xb = cents(p.crossBoardFee);
       const feeNote = [fee && `card fee ${(fee / 100).toFixed(2)}`, xb && `cross-border ${(xb / 100).toFixed(2)}`].filter(Boolean).join(' + ');
-      const date = localDate(Number(p.transactionTime) || now);
+      const date = localDate(Number(p.transactionTime) || now), time = Number(p.transactionTime) ? localTime(Number(p.transactionTime)) : null;
       const ok = p.status === 'SUCCESS' || p.status === 'AUTHORIZED';
       const pending = p.status === 'AUTHORIZED';
       if (p.type !== 'AUTH' && p.type !== 'VOID' && !refund) { unknownTypes.add(p.type); mine.forEach(r => touched.add(r.id)); continue; }
@@ -194,7 +197,7 @@
       const payWanted = (p.type === 'AUTH' || refund) && ok && !voided.has(p.tradeNo);
       if (payWanted && (settled > 0 || payRows[0])) {
         const refunded = refund && p.originTradeNo && (byInfo.get(p.originTradeNo) || []).find(r => r.account_id === card && !isFeeRow(r));
-        want(payRows[0], { date, amount_cents: refund ? settled : -settled, memo, info: p.tradeNo, category_id: (refunded && refunded.category_id) || catOf.get(merchant) || null, tags: pending ? ['pending'] : [] },
+        want(payRows[0], { date, time, amount_cents: refund ? settled : -settled, memo, info: p.tradeNo, category_id: (refunded && refunded.category_id) || catOf.get(merchant) || null, tags: pending ? ['pending'] : [] },
           `new ${pending ? 'pending ' : ''}${refund ? 'refund' : 'payment'}`);
       } else if (payRows[0]) {
         drop(payRows[0], p.status === 'FAILED' ? `${refund ? 'refund' : 'payment'} failed` : voided.has(p.tradeNo) ? 'hold was cancelled (void)' : `${refund ? 'refund' : 'payment'} is ${p.status}`);
@@ -202,7 +205,7 @@
       // Its fees: kept for a cancelled hold too, since they were charged.
       const feeWanted = ok && fee + xb > 0;
       if (feeWanted) {
-        want(feeRows[0], { date, amount_cents: -(fee + xb), memo: `${memo} · fee (${feeNote})`, info: p.tradeNo, category_id: feeCat || null, tags: pending ? ['pending'] : [] },
+        want(feeRows[0], { date, time, amount_cents: -(fee + xb), memo: `${memo} · fee (${feeNote})`, info: p.tradeNo, category_id: feeCat || null, tags: pending ? ['pending'] : [] },
           p.type === 'VOID' ? 'fee for cancelling a hold' : `fees of a new ${refund ? 'refund' : 'payment'}`);
       } else if (feeRows[0]) {
         drop(feeRows[0], 'no fee was charged');
@@ -221,7 +224,7 @@
       const amt = cents(d.receivedAmount);
       const m = /^dep-\d+-0*(\d+)$/.exec(d.merchantOrderNo || '');
       const hash = m && sw.onchain.get(m[1]) && sw.onchain.get(m[1]).reportedTxHash;
-      const date = localDate(Number(d.transactionTime) || now);
+      const date = localDate(Number(d.transactionTime) || now), time = Number(d.transactionTime) ? localTime(Number(d.transactionTime)) : null;
       const into = r => effect(r, card) > 0;
       let match = (hash && (byInfo.get(hash) || []).find(into)) || (byInfo.get(d.orderNo) || []).find(into);
       if (!match) {
@@ -238,10 +241,10 @@
       if (hash && wallet) {
         // Labelled like the wallet's other rows when its transfer is loaded; the wallet sync adds the fee.
         const t = [...sw.transfers.values()].find(x => x.hash.toLowerCase() === hash.toLowerCase());
-        insert({ account_id: wallet, transfer_account_id: card, amount_cents: -amt, date, info: hash, memo: t ? `To ${short(t.to)}` : 'Top-up to Superwallet card' }, 'missing top-up from the wallet');
+        insert({ account_id: wallet, transfer_account_id: card, amount_cents: -amt, date, time, info: hash, memo: t ? `To ${short(t.to)}` : 'Top-up to Superwallet card' }, 'missing top-up from the wallet');
       } else {
         const what = /open card/i.test(d.remark || '') ? 'card opening top-up' : d.sourceOfTx === 'dashboard' ? 'top-up from the Superwallet dashboard' : 'card top-up';
-        insert({ amount_cents: amt, date, info: d.orderNo, memo: `Superwallet ${what}` }, `missing ${what}`);
+        insert({ amount_cents: amt, date, time, info: d.orderNo, memo: `Superwallet ${what}` }, `missing ${what}`);
       }
     }
 
@@ -325,7 +328,8 @@
       const amt = cents(t.value);
       if (!amt) continue;
       const hash = t.hash.toLowerCase();
-      const date = localDate(Date.parse((t.metadata || {}).blockTimestamp) || now);
+      const at = Date.parse((t.metadata || {}).blockTimestamp);
+      const date = localDate(at || now), time = at ? localTime(at) : null;
       const mine = byInfo.get(hash) || [];
       const net = mine.reduce((s, r) => s + effect(r, wallet), 0);
       const o = onchain.get(hash);
@@ -334,10 +338,10 @@
         const fee = weiCents(o.businessFeeAmount);
         const toCard = mine.find(r => r.account_id === wallet && r.transfer_account_id === card);
         const feeRow = mine.find(r => r.account_id === wallet && isFeeRow(r));
-        if (!toCard) insert({ transfer_account_id: card, amount_cents: -(amt - fee), date, info: t.hash, memo: `To ${short(t.to)}` }, 'top-up to the card');
+        if (!toCard) insert({ transfer_account_id: card, amount_cents: -(amt - fee), date, time, info: t.hash, memo: `To ${short(t.to)}` }, 'top-up to the card');
         if (fee && !feeRow) {
           const pct = Math.round(fee / (amt - fee) * 1000) / 10;
-          insert({ amount_cents: -fee, date, info: t.hash, category_id: feeCat, memo: `To ${short(t.to)} · fee (${pct}%)` }, "Superwallet's top-up fee");
+          insert({ amount_cents: -fee, date, time, info: t.hash, category_id: feeCat, memo: `To ${short(t.to)} · fee (${pct}%)` }, "Superwallet's top-up fee");
         }
         continue;
       }
@@ -352,7 +356,7 @@
       }
       const memo = dir === 'in' ? `From ${short(t.from)}` : `To ${short(t.to)}`;
       const sub = o && !o.cardId ? `${memo}, Superwallet ${o.tierId ? 'card subscription' : 'payment'}` : memo;
-      insert({ amount_cents: want, date, info: t.hash, memo: sub, category_id: o && !o.cardId ? feeCat : catOf.get(memo) || null }, dir === 'in' ? 'money in' : 'money out');
+      insert({ amount_cents: want, date, time, info: t.hash, memo: sub, category_id: o && !o.cardId ? feeCat : catOf.get(memo) || null }, dir === 'in' ? 'money in' : 'money out');
     }
     if (skipped.size) notes.push(`Transfers of ${[...skipped].join(', ')} aren't dollars and are left out.`);
 
@@ -394,6 +398,7 @@
   function whyUpdate(r, patch) {
     const bits = [];
     if ('amount_cents' in patch) bits.push(`amount ${money(Number(r.amount_cents))} → ${money(patch.amount_cents)}`);
+    if ('time' in patch) bits.push('time added');
     if ('tags' in patch) bits.push(patch.tags.includes('pending') ? 'marked pending' : 'settled');
     return bits.join(', ');
   }
@@ -501,7 +506,7 @@
     const wacc = accounts.find(a => a.id === wallet);
     const ids = [card, wallet].filter(Boolean);
     const [rows, categories] = await Promise.all([
-      supa(`/rest/v1/transactions?select=id,date,account_id,transfer_account_id,amount_cents,transfer_amount_cents,info,memo,category_id,tags&or=(${ids.map(i => `account_id.eq.${i},transfer_account_id.eq.${i}`).join(',')})&order=id`, { token }),
+      supa(`/rest/v1/transactions?select=id,date,time,account_id,transfer_account_id,amount_cents,transfer_amount_cents,info,memo,category_id,tags&or=(${ids.map(i => `account_id.eq.${i},transfer_account_id.eq.${i}`).join(',')})&order=id`, { token }),
       supa('/rest/v1/categories?select=id,name', { token }),
     ]);
     return { card, wallet, opening: acc.opening_cents, account: acc, walletAccount: wacc || null, walletOpening: wacc ? wacc.opening_cents : 0,
@@ -541,7 +546,7 @@
         await supa('/rest/v1/rpc/save_transaction', {
           method: 'POST', token, body: {
             p: {
-              id: null, date: r.date, account_id: r.account_id, transfer_account_id: r.transfer_account_id, amount_cents: r.amount_cents,
+              id: null, date: r.date, time: r.time ?? null, account_id: r.account_id, transfer_account_id: r.transfer_account_id, amount_cents: r.amount_cents,
               transfer_amount_cents: r.transfer_amount_cents, payment: 'None', info: r.info, payee_id: null, category_id: r.category_id,
               memo: r.memo, tags: r.tags, splits: [],
             },
@@ -667,18 +672,21 @@
     const tagOnly = op => op.kind === 'update' && Object.keys(op.patch).every(k => k === 'tags');
     const pend = result.ops.filter(o => tagOnly(o) && o.patch.tags.includes('pending')).length;
     const settled = result.ops.filter(o => tagOnly(o) && !o.patch.tags.includes('pending')).length;
+    const timeOnly = op => op.kind === 'update' && Object.keys(op.patch).every(k => k === 'time');
+    const timed = result.ops.filter(timeOnly).length;
     const tagLine = [pend && `${pend} row${pend > 1 ? 's' : ''} marked pending`, settled && `${settled} row${settled > 1 ? 's' : ''} settled`].filter(Boolean).join(', ');
-    const list = result.ops.filter(op => !tagOnly(op)).map(op => {
+    const list = result.ops.filter(op => !tagOnly(op) && !timeOnly(op)).map(op => {
       const r = op.kind === 'insert' ? op.row : { ...op.before, ...op.patch };
       const cls = op.kind === 'insert' ? 'add' : op.kind === 'delete' ? 'del' : 'upd';
       const sign = op.kind === 'insert' ? '+' : op.kind === 'delete' ? '−' : '~';
       return `<li class="${cls}"><i>${sign}</i><span>${esc(r.memo || r.info || '')}<small>${esc(r.date)} · ${esc(op.why)}</small></span><span class="amt">${money(effect(r, account))}</span></li>`;
     }).join('');
     const tag = tagLine ? `<li class="upd"><i>~</i><span>${esc(tagLine)}<small>tag only, amounts unchanged</small></span><span></span></li>` : '';
+    const timeLine = timed ? `<li class="upd"><i>~</i><span>${timed} row${timed > 1 ? 's' : ''} get${timed > 1 ? '' : 's'} a time<small>amounts unchanged</small></span><span></span></li>` : '';
     return `<h3>${esc(name)}</h3>
       ${balances.length ? `<div class="kv">${balances.map(([k, v]) => `<span>${esc(k)}</span><span>${money(v)}</span>`).join('')}</div>` : ''}
       ${result.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('')}
-      ${list || tag ? `<ul>${list}${tag}</ul>` : '<p class="muted">In sync. Nothing to change.</p>'}
+      ${list || tag || timeLine ? `<ul>${list}${tag}${timeLine}</ul>` : '<p class="muted">In sync. Nothing to change.</p>'}
       ${result.notes.map(n => `<p class="muted">${esc(n)}</p>`).join('')}`;
   }
 

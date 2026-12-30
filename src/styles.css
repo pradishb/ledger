@@ -126,8 +126,8 @@ select.select:disabled { cursor: default; opacity: .6; }
 .field select.select, .split-line select.select, .tbl select.select { font-weight: 400; }
 .tbl .input.sm, .tbl .select.sm { height: 24px; font-size: 12px; }
 /* iOS Safari draws date inputs as bare centered text; make them look like the other fields. */
-input.input[type='date'] { -webkit-appearance: none; appearance: none; display: flex; align-items: center; text-align: left; min-height: 28px; }
-input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input.input[type='date'], input.input[type='time'] { -webkit-appearance: none; appearance: none; display: flex; align-items: center; text-align: left; min-height: 28px; }
+input.input[type='date']::-webkit-date-and-time-value, input.input[type='time']::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .input:focus, .select:focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .seg { display: flex; gap: 2px; padding: 2px; background: var(--sunk); border: 1px solid var(--line); border-radius: 7px; }
@@ -224,6 +224,7 @@ input.input[type='date']::-webkit-date-and-time-value { text-align: left; margin
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; padding: 16px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink2); min-width: 0; }
 .field.full { grid-column: 1 / -1; }
+.date-time { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 8px; }
 .field .input, .field .select { height: 30px; font-size: 13px; color: var(--ink); }
 .amount-box { display: flex; align-items: center; height: 30px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); overflow: hidden; }
 .amount-box:focus-within { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); }

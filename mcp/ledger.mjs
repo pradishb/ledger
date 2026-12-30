@@ -58,7 +58,7 @@ export async function load() {
     fetchAll('categories', 'id,name,parent_id,type,color'),
     fetchAll('payees', 'id,name,match'),
     fetchAll('transactions',
-      'id,date,account_id,transfer_account_id,amount_cents,transfer_amount_cents,payment,info,payee_id,category_id,memo,tags,created_at,transaction_splits(position,category_id,memo,amount_cents)'),
+      'id,date,time,account_id,transfer_account_id,amount_cents,transfer_amount_cents,payment,info,payee_id,category_id,memo,tags,created_at,transaction_splits(position,category_id,memo,amount_cents)'),
   ]);
   for (const a of accounts) { a.opening_cents = Number(a.opening_cents); a.rate = a.rate == null ? null : Number(a.rate); a.tags ??= []; }
   for (const p of payees) p.match ??= [];
@@ -66,6 +66,7 @@ export async function load() {
     t.amount_cents = Number(t.amount_cents);
     t.transfer_amount_cents = t.transfer_amount_cents == null ? null : Number(t.transfer_amount_cents);
     t.tags ??= [];
+    t.time = t.time?.slice(0, 5) ?? null;
     t.splits = (t.transaction_splits ?? []).sort((x, y) => x.position - y.position)
       .map(s => ({ category_id: s.category_id, memo: s.memo, amount_cents: Number(s.amount_cents) }));
     delete t.transaction_splits;
@@ -156,6 +157,7 @@ export function showTxn(d, t) {
   const out = {
     id: t.id,
     date: t.date,
+    time: t.time ?? undefined,
     account: acc?.name ?? t.account_id,
     amount: fromCents(t.amount_cents),
     currency: acc?.currency,
@@ -289,9 +291,14 @@ export function filterTxns(d, f = {}) {
   return list;
 }
 
+/** Date, then time (rows without one come first in their day), then id. */
+const byDate = (a, b) => {
+  const x = a.date + (a.time ?? ''), y = b.date + (b.time ?? '');
+  return x < y ? -1 : x > y ? 1 : a.id - b.id;
+};
 const SORTS = {
-  date_desc: (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id),
-  date_asc: (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id),
+  date_desc: (a, b) => byDate(b, a),
+  date_asc: byDate,
   amount_asc: (a, b) => a.amount_cents - b.amount_cents,
   amount_desc: (a, b) => b.amount_cents - a.amount_cents,
   abs_desc: (a, b) => Math.abs(b.amount_cents) - Math.abs(a.amount_cents),

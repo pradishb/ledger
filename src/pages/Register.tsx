@@ -9,7 +9,7 @@ import { DataTable } from '../components/data-table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { amountFor, balColor, describeTxn, needsCategory, sortTxnsAsc } from '../lib/ledger';
-import { fdate, rangeDates } from '../lib/dates';
+import { fdate, ftime, rangeDates } from '../lib/dates';
 import { ACCOUNT_TYPES, PAYMENTS, type Txn } from '../lib/types';
 import { SearchSelect, catOpts, payeeOpts } from '../components/SearchSelect';
 
@@ -108,13 +108,13 @@ export function Register() {
 
     type Row = (typeof rows)[number] & { v: ReturnType<typeof describeTxn> };
     const tableRows: Row[] = rows.map(r => ({ ...r, v: describeTxn(r.t, r.amt, A, idx) }));
-    const byDate = (x: Row, y: Row) => (x.t.date < y.t.date ? -1 : x.t.date > y.t.date ? 1 : x.t.id - y.t.id);
+    const byDate = (x: Row, y: Row) => sortTxnsAsc(x.t, y.t);
 
     // One account shows its running balance; every account shows which account each row is in.
     // Rows start newest first; a header click sorts, a third click goes back to that order.
     const columns: ColumnDef<Row, unknown>[] = [
-      { id: 'date', header: 'Date', size: 90, accessorFn: r => r.t.date, sortingFn: (a, b) => byDate(a.original, b.original),
-        meta: { cellClass: 'text-xs text-ink2' }, cell: ({ row }) => fdate(row.original.t.date, today) },
+      { id: 'date', header: 'Date', size: 132, accessorFn: r => r.t.date, sortingFn: (a, b) => byDate(a.original, b.original),
+        meta: { cellClass: 'text-xs text-ink2' }, cell: ({ row: { original: { t } } }) => <>{fdate(t.date, today)}{t.time && <span className="text-muted-foreground"> · {ftime(t.time)}</span>}</> },
       { id: 'payment', header: 'Payment', size: 120, meta: { cellClass: 'text-xs text-muted-foreground' },
         accessorFn: r => [r.t.pay === 'None' ? '' : r.t.pay, r.t.info ? '#' + r.t.info : ''].filter(Boolean).join(' ') },
       { id: 'payee', header: 'Payee', accessorFn: r => r.v.payee, meta: { flex: true }, sortingFn: (a, b) => text(a.original.v.payee, b.original.v.payee) },
@@ -272,7 +272,7 @@ export function Register() {
                       <div className="p">{t.memo || v.payee}</div>
                       <div className="a" style={{ color: v.amtColor }}><Money cents={amt} cur={rowCur(t)} reserve={twoLines} /></div>
                       <div className="m">
-                        {fdate(t.date, today)} · <span style={{ color: v.catColor }}>{v.category}</span>
+                        {fdate(t.date, today)}{t.time && `, ${ftime(t.time)}`} · <span style={{ color: v.catColor }}>{v.category}</span>
                         {t.memo && v.payee !== '—' && ` · ${v.payee}`}
                         {!A && ` · ${idx.accMap.get(t.acc)?.name ?? ''}`}
                       </div>

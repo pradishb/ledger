@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useLedger } from '../data/context';
 import { api, optimistic, useLedgerMutation, type TxnPayload } from '../data/api';
 import { centsOr0, centsToInput, currencySymbol, fmt, parseMoney } from '../lib/format';
+import { nowTime } from '../lib/dates';
 import { PAYMENTS } from '../lib/types';
 import type { Account, CatType, Txn } from '../lib/types';
 import type { Index } from '../lib/ledger';
@@ -16,6 +17,8 @@ export interface Draft {
   id: number;
   type: TxnType;
   date: string;
+  /** "HH:MM", or '' for none. */
+  time: string;
   amount: string;
   /** Transfers between currencies: what arrived in `xfer`. */
   xamount: string;
@@ -37,7 +40,7 @@ const otherAccount = (accounts: Account[], acc: string) => String(accounts.find(
 export function blankDraft(accounts: Account[], today: string, base: Partial<Draft> = {}, curAcc = 0): Draft {
   const acc = base.acc ?? String(curAcc || accounts[0]?.id || 0);
   return {
-    id: 0, type: 'exp', date: today, amount: '', xamount: '', acc, xfer: otherAccount(accounts, acc), pay: 'None', info: '',
+    id: 0, type: 'exp', date: today, time: (base.date ?? today) === today ? nowTime() : '', amount: '', xamount: '', acc, xfer: otherAccount(accounts, acc), pay: 'None', info: '',
     payee: '0', cat: '0', memo: '', tags: '', split: false, splits: blankLines(),
     ...base,
   };
@@ -48,6 +51,7 @@ export function draftFromTxn(t: Txn, accounts: Account[]): Draft {
     id: t.id,
     type: t.xfer ? 'xfer' : t.amount < 0 ? 'exp' : 'inc',
     date: t.date,
+    time: t.time ?? '',
     amount: centsToInput(t.amount),
     xamount: t.xamt == null ? '' : centsToInput(t.xamt),
     acc: String(t.acc),
@@ -98,6 +102,7 @@ function toPayload(d: Draft, idx: Index): TxnPayload | string {
   return {
     id: d.id || null,
     date: d.date,
+    time: d.time || null,
     account_id: +d.acc,
     transfer_account_id: isX ? +d.xfer : null,
     amount_cents: amount,
@@ -140,6 +145,10 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
     splits: d.splits.length > 2 ? d.splits.filter((_, j) => j !== i) : d.splits.map((x, j) => (j === i ? { cat: '0', memo: '', amount: '' } : x)),
   });
 
+  // A new transaction starts at the current time; moved to another day, that time means nothing unless it was typed in.
+  const [timeSet, setTimeSet] = useState(false);
+  const onDate = (date: string) => setD({ date, ...(!d.id && !timeSet && { time: date === today ? nowTime() : '' }) });
+
   const onPayee = (val: string) => setD({ payee: val });
 
   function save(keep: boolean) {
@@ -152,7 +161,7 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
     // Undo waits for the save to land, so it can't be overtaken by it (and a new one needs its real id).
     toast(d.id ? 'Transaction updated' : 'Transaction added',
       before ? () => saved.then(() => api.restoreTxns({ txns: [before], keepId: true })) : () => saved.then(id => api.deleteTxn(id)));
-    if (keep) setDraft(blankDraft(accounts, today, { type: d.type, date: d.date, acc: d.acc, pay: d.pay }));
+    if (keep) { setDraft(blankDraft(accounts, today, { type: d.type, date: d.date, acc: d.acc, pay: d.pay })); setTimeSet(false); }
     else onClose();
   }
 
@@ -178,9 +187,16 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
         <button className="btn-primary" disabled={!online}>Save</button>
       </>}>
           <div className="form-grid">
-            <label className="field">Date
-              <input className="input" type="date" value={d.date} onChange={e => setD({ date: e.target.value })} />
-            </label>
+            <div className="field">
+              <div className="date-time">
+                <label className="field">Date
+                  <input className="input" type="date" value={d.date} onChange={e => onDate(e.target.value)} />
+                </label>
+                <label className="field">Time
+                  <input className="input" type="time" value={d.time} onChange={e => { setTimeSet(true); setD({ time: e.target.value }); }} />
+                </label>
+              </div>
+            </div>
             <label className="field">{split ? 'Amount (sum of splits)' : 'Amount'}
               <div className={`amount-box${split ? ' ro' : ''}`}>
                 <span>{d.type === 'inc' ? '+' : '−'}{currencySymbol(cur)}</span>

@@ -11,6 +11,10 @@ export function todayStr() {
   return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
 }
 
+/** The time of day a moment falls on where you are, "HH:MM". */
+export const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const nowTime = () => timeOf(new Date());
+
 export const addMonths = (y: number, m: number, k: number): [number, number] => {
   const t = y * 12 + (m - 1) + k;
   return [Math.floor(t / 12), (t % 12) + 1];
@@ -27,6 +31,13 @@ export function addDays(s: string, k: number) {
 export function fdate(s: string, today: string) {
   const [y, m, d] = parts(s);
   return `${MO[m - 1]} ${d}` + (s.slice(0, 4) === today.slice(0, 4) ? '' : ` '${String(y).slice(2)}`);
+}
+
+const TIME_FMT = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit' });
+/** "2:32 PM" or "14:32", whichever the locale uses. */
+export function ftime(s: string) {
+  const [h, m] = s.split(':').map(Number);
+  return TIME_FMT.format(new Date(2000, 0, 1, h, m));
 }
 
 export function longDate(s: string) {
