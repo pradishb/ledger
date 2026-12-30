@@ -1,4 +1,5 @@
-// Dates are local "YYYY-MM-DD" strings, compared lexically.
+// Dates are "YYYY-MM-DD" strings and times "HH:MM", both GMT, compared lexically. "Today" is GMT's too,
+// so ranges and charts don't depend on where the app is opened.
 import { LOCALE } from './format';
 
 export const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -6,13 +7,12 @@ export const pad = (n: number) => String(n).padStart(2, '0');
 export const ymd = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
 const parts = (s: string) => s.split('-').map(Number) as [number, number, number];
 
-export function todayStr() {
-  const d = new Date();
-  return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
-}
+/** The GMT day a moment falls on. */
+export const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+export const todayStr = () => dayOf(new Date());
 
-/** The time of day a moment falls on where you are, "HH:MM". */
-export const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** The GMT time of day of a moment, "HH:MM". */
+export const timeOf = (d: Date) => d.toISOString().slice(11, 16);
 export const nowTime = () => timeOf(new Date());
 
 export const addMonths = (y: number, m: number, k: number): [number, number] => {
@@ -38,6 +38,26 @@ const TIME_FMT = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-d
 export function ftime(s: string) {
   const [h, m] = s.split(':').map(Number);
   return TIME_FMT.format(new Date(2000, 0, 1, h, m));
+}
+
+const LOCAL_FMT = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** A GMT date and time as it was where you are now: "Wed, Dec 30, 6:05 PM". */
+export const localWhen = (date: string, time: string) => LOCAL_FMT.format(new Date(`${date}T${time}:00Z`));
+
+const REL_FMT = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
+/** "3 hours ago", "yesterday", "in 2 days". Without a time, counted in whole GMT days. */
+export function relWhen(date: string, time: string | null, now = new Date()): string {
+  if (time) {
+    const min = Math.round((Date.parse(`${date}T${time}:00Z`) - now.getTime()) / 6e4);
+    if (Math.abs(min) < 1) return 'just now';
+    if (Math.abs(min) < 60) return REL_FMT.format(min, 'minute');
+    if (Math.abs(min) < 24 * 60) return REL_FMT.format(Math.trunc(min / 60), 'hour');
+  }
+  const days = Math.round((Date.parse(date) - Date.parse(dayOf(now))) / 864e5), n = Math.abs(days);
+  if (n < 14) return REL_FMT.format(days, 'day');
+  if (n < 60) return REL_FMT.format(Math.trunc(days / 7), 'week');
+  if (n < 730) return REL_FMT.format(Math.trunc(days / 30.44), 'month');
+  return REL_FMT.format(Math.trunc(days / 365.25), 'year');
 }
 
 export function longDate(s: string) {

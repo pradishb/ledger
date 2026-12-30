@@ -1,4 +1,4 @@
--- Time of day of a transaction, local like its date. Null when it isn't known (bank statements, older rows).
+-- Time of day of a transaction, in GMT like its date. Null when it isn't known (bank statements, older rows).
 -- Within a day, transactions without a time come first, then by time.
 
 alter table public.transactions add column time time(0);

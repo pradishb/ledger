@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLedger } from '../data/context';
 import { api, optimistic, useLedgerMutation, type TxnPayload } from '../data/api';
 import { centsOr0, centsToInput, currencySymbol, fmt, parseMoney } from '../lib/format';
-import { nowTime } from '../lib/dates';
+import { localWhen, nowTime, relWhen } from '../lib/dates';
 import { PAYMENTS } from '../lib/types';
 import type { Account, CatType, Txn } from '../lib/types';
 import type { Index } from '../lib/ledger';
@@ -17,7 +17,7 @@ export interface Draft {
   id: number;
   type: TxnType;
   date: string;
-  /** "HH:MM", or '' for none. */
+  /** GMT "HH:MM", or '' for none. */
   time: string;
   amount: string;
   /** Transfers between currencies: what arrived in `xfer`. */
@@ -189,13 +189,14 @@ export function TxnModal({ initial, onClose }: { initial: Draft; onClose: () => 
           <div className="form-grid">
             <div className="field">
               <div className="date-time">
-                <label className="field">Date
+                <label className="field">Date (GMT)
                   <input className="input" type="date" value={d.date} onChange={e => onDate(e.target.value)} />
                 </label>
-                <label className="field">Time
+                <label className="field">Time (GMT)
                   <input className="input" type="time" value={d.time} onChange={e => { setTimeSet(true); setD({ time: e.target.value }); }} />
                 </label>
               </div>
+              {d.date && d.time && <span className="text-[11px] text-muted-foreground">{localWhen(d.date, d.time)} your time · {relWhen(d.date, d.time)}</span>}
             </div>
             <label className="field">{split ? 'Amount (sum of splits)' : 'Amount'}
               <div className={`amount-box${split ? ' ro' : ''}`}>

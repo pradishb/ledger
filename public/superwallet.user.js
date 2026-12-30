@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Superwallet → Ledger sync
 // @namespace    https://ledger.pradish.com.np/
-// @version      2.8.0
+// @version      2.9.0
 // @description  Syncs your Superwallet card and wallet into Ledger (payments, fees, top-ups, transfers, balances), with a preview before anything changes.
 // @match        https://superwallet.xhype.io/*
 // @run-at       document-start
@@ -69,8 +69,9 @@
 
   const cents = v => Math.round(parseFloat(v || 0) * 100);
   const pad = n => String(n).padStart(2, '0');
-  const localDate = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  const localTime = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  // Ledger keeps dates and times in GMT.
+  const gmtDate = ms => new Date(ms).toISOString().slice(0, 10);
+  const gmtTime = ms => new Date(ms).toISOString().slice(11, 16);
   const money = c => `${c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toFixed(2)}`;
   const isFeeRow = r => /· fee \(/.test(r.memo || '');
   const merchantOf = name => String(name || '').replace(/\s*\(APPLE\)\s*$/, '').trim();
@@ -161,8 +162,12 @@
       touched.add(existing.id);
       const patch = {};
       if (Number(existing.amount_cents) !== row.amount_cents) patch.amount_cents = row.amount_cents;
-      // Rows from before Ledger kept times get theirs, unless the date was changed by hand.
-      if (!existing.time && row.time && existing.date === row.date) patch.time = row.time;
+      // Rows from before Ledger kept times get theirs. Their date was the local
+      // day, up to one off the GMT one; further off, it was changed by hand and is left alone.
+      if (!existing.time && row.time && Math.abs(Date.parse(existing.date) - Date.parse(row.date)) <= 864e5) {
+        patch.time = row.time;
+        if (existing.date !== row.date) patch.date = row.date;
+      }
       const pending = row.tags.includes('pending'), has = existing.tags.includes('pending');
       if (pending !== has) patch.tags = pending ? [...existing.tags, 'pending'] : existing.tags.filter(t => t !== 'pending');
       if (Object.keys(patch).length) ops.push({ kind: 'update', id: existing.id, patch, before: existing, why: whyUpdate(existing, patch) });
@@ -181,7 +186,7 @@
       const memo = merchant + (refund ? ' · refund' : '') + local;
       const fee = cents(p.fee), xb = cents(p.crossBoardFee);
       const feeNote = [fee && `card fee ${(fee / 100).toFixed(2)}`, xb && `cross-border ${(xb / 100).toFixed(2)}`].filter(Boolean).join(' + ');
-      const date = localDate(Number(p.transactionTime) || now), time = Number(p.transactionTime) ? localTime(Number(p.transactionTime)) : null;
+      const date = gmtDate(Number(p.transactionTime) || now), time = Number(p.transactionTime) ? gmtTime(Number(p.transactionTime)) : null;
       const ok = p.status === 'SUCCESS' || p.status === 'AUTHORIZED';
       const pending = p.status === 'AUTHORIZED';
       if (p.type !== 'AUTH' && p.type !== 'VOID' && !refund) { unknownTypes.add(p.type); mine.forEach(r => touched.add(r.id)); continue; }
@@ -224,7 +229,7 @@
       const amt = cents(d.receivedAmount);
       const m = /^dep-\d+-0*(\d+)$/.exec(d.merchantOrderNo || '');
       const hash = m && sw.onchain.get(m[1]) && sw.onchain.get(m[1]).reportedTxHash;
-      const date = localDate(Number(d.transactionTime) || now), time = Number(d.transactionTime) ? localTime(Number(d.transactionTime)) : null;
+      const date = gmtDate(Number(d.transactionTime) || now), time = Number(d.transactionTime) ? gmtTime(Number(d.transactionTime)) : null;
       const into = r => effect(r, card) > 0;
       let match = (hash && (byInfo.get(hash) || []).find(into)) || (byInfo.get(d.orderNo) || []).find(into);
       if (!match) {
@@ -255,8 +260,8 @@
     const holdRows = rows.filter(r => r.info === HOLD_INFO && r.account_id === card);
     // Dated at the first Superwallet card transaction, so it sits at the start of the card's history.
     const times = [...sw.payments.values(), ...sw.deposits.values()].map(r => Number(r.transactionTime)).filter(t => t > 0);
-    const holdDate = times.length ? localDate(Math.min(...times))
-      : (holdRows[0] && holdRows[0].date) || rows.filter(r => r.account_id === card).map(r => r.date).sort()[0] || localDate(now);
+    const holdDate = times.length ? gmtDate(Math.min(...times))
+      : (holdRows[0] && holdRows[0].date) || rows.filter(r => r.account_id === card).map(r => r.date).sort()[0] || gmtDate(now);
     const after = applyTo(rows, ops, card).filter(r => r.info !== HOLD_INFO);
     const ledgerCents = Number(ledger.opening || 0) + after.reduce((s, r) => s + effect(r, card), 0);
     let balance = null;
@@ -329,7 +334,7 @@
       if (!amt) continue;
       const hash = t.hash.toLowerCase();
       const at = Date.parse((t.metadata || {}).blockTimestamp);
-      const date = localDate(at || now), time = at ? localTime(at) : null;
+      const date = gmtDate(at || now), time = at ? gmtTime(at) : null;
       const mine = byInfo.get(hash) || [];
       const net = mine.reduce((s, r) => s + effect(r, wallet), 0);
       const o = onchain.get(hash);
@@ -371,7 +376,7 @@
       if (Math.abs(gap) <= (transfers + 1) / 2) {
         if (!gap && row) ops.push({ kind: 'delete', id: row.id, before: row, why: 'no rounding difference left' });
         else if (gap && !row) {
-          const date = synced.filter(r => effect(r, wallet)).map(r => r.date).sort().pop() || localDate(now);
+          const date = synced.filter(r => effect(r, wallet)).map(r => r.date).sort().pop() || gmtDate(now);
           insert({ amount_cents: gap, date, info: ROUNDING_INFO, memo: 'Rounding: transfers have fractions of a cent', category_id: feeCat }, 'rounding difference to the on-chain balance');
         } else if (gap && Number(row.amount_cents) !== gap) {
           ops.push({ kind: 'update', id: row.id, patch: { amount_cents: gap }, before: row, why: 'rounding changed' });
@@ -415,7 +420,7 @@
     return [...out.values()];
   }
 
-  const Sync = { collect, plan, planWallet, effect, applyTo, localDate, money, weiCents, HOLD_INFO, ROUNDING_INFO, BSC_DOLLARS };
+  const Sync = { collect, plan, planWallet, effect, applyTo, gmtDate, money, weiCents, HOLD_INFO, ROUNDING_INFO, BSC_DOLLARS };
   if (typeof module === 'object' && module.exports) { module.exports = Sync; return; }
 
   // ---------------------------------------------------------------------------------------------
@@ -672,7 +677,7 @@
     const tagOnly = op => op.kind === 'update' && Object.keys(op.patch).every(k => k === 'tags');
     const pend = result.ops.filter(o => tagOnly(o) && o.patch.tags.includes('pending')).length;
     const settled = result.ops.filter(o => tagOnly(o) && !o.patch.tags.includes('pending')).length;
-    const timeOnly = op => op.kind === 'update' && Object.keys(op.patch).every(k => k === 'time');
+    const timeOnly = op => op.kind === 'update' && 'time' in op.patch && Object.keys(op.patch).every(k => k === 'time' || k === 'date');
     const timed = result.ops.filter(timeOnly).length;
     const tagLine = [pend && `${pend} row${pend > 1 ? 's' : ''} marked pending`, settled && `${settled} row${settled > 1 ? 's' : ''} settled`].filter(Boolean).join(', ');
     const list = result.ops.filter(op => !tagOnly(op) && !timeOnly(op)).map(op => {
@@ -725,7 +730,7 @@
     if (what === 'download') {
       const blob = new Blob([JSON.stringify({ savedAt: new Date().toISOString(), responses: [...docs.values(), ...alchemy.values()] }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = `superwallet-${localDate(Date.now())}.json`;
+      a.href = URL.createObjectURL(blob); a.download = `superwallet-${gmtDate(Date.now())}.json`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       return;
     }

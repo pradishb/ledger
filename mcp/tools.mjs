@@ -36,8 +36,8 @@ const filterSchema = z.object(filterShape);
 
 const splitSchema = z.object({ category: ref, amount: z.number(), memo: z.string().optional() });
 const txnShape = {
-  date: date.optional().describe('Default today'),
-  time: time.optional().describe('Local time of day, 24-hour HH:MM. Omit when not known'),
+  date: date.optional().describe('GMT day. Default today (GMT)'),
+  time: time.optional().describe('GMT time of day, 24-hour HH:MM. Convert a local time first, and give the GMT day as date. Omit when not known'),
   account: ref.describe('Account the money leaves (negative amount) or enters (positive)'),
   amount: z.number().describe('Major units in the account currency. Negative = expense/out. For transfers, the amount that leaves (sign ignored)'),
   payee: ref.optional().describe('Name or id; a new name creates the payee. Omit to let the memo patterns pick one'),

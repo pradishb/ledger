@@ -6,7 +6,7 @@ import { useLedger } from '../data/context';
 import { api, useLedgerMutation, type TxnPayload } from '../data/api';
 import { Header } from '../components/common';
 import { errorMessage, fmt } from '../lib/format';
-import { timeOf, ymd } from '../lib/dates';
+import { dayOf, timeOf } from '../lib/dates';
 import { amountFor, type Index } from '../lib/ledger';
 import type { Txn } from '../lib/types';
 import { UploadIcon } from 'lucide-react';
@@ -62,8 +62,8 @@ const DOLLARS = ['USDT', 'USDC', 'BUSD', 'DAI', 'FDUSD', 'TUSD', 'USDP'];
 
 const cents = (v: unknown) => Math.round(Number(v || 0) * 100);
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-/** The day it happened where you are. */
-const localDate = (ms: number) => { const d = new Date(ms); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+/** The GMT day it happened. */
+const gmtDate = (ms: number) => dayOf(new Date(ms));
 
 /** One or more JSON documents pasted one after another (say, several pages of a list). */
 function parseDocs(text: string): unknown[] {
@@ -168,7 +168,7 @@ export function statementItems(st: Statement): Item[] {
     const isRev = /^REV-/i.test(r.detail), wasRev = reversed.has(r.ref);
     const [y, mo, d] = r.date.split('-').map(Number);
     out.push({
-      key: ref, ref, time: new Date(y, mo - 1, d).getTime() + r.index, dayOnly: true, dir, cents: amt, currency,
+      key: ref, ref, time: Date.UTC(y, mo - 1, d) + r.index, dayOnly: true, dir, cents: amt, currency,
       fixedFee: feeAmt, feeNote: fee ? `service charge ${(feeAmt / 100).toFixed(2)}` : '',
       // Same counterparty, ignoring ids that change every time (wallet transaction numbers). A "REF-…" payment
       // says nothing about who it went to, so it's on its own.
@@ -199,7 +199,7 @@ export function findEntered(list: Item[], txns: Txn[], acc: number) {
   }
   const pairs: { it: Item; t: Txn; gap: number }[] = [];
   for (const it of list) {
-    const sign = it.dir === 'in' ? 1 : -1, day = dayNo(localDate(it.time));
+    const sign = it.dir === 'in' ? 1 : -1, day = dayNo(gmtDate(it.time));
     const amounts = new Set([it.cents, it.cents + (it.fixedFee ?? 0)]);
     for (const a of amounts) for (const t of byAmount.get(sign * a) ?? []) {
       const gap = Math.abs(dayNo(t.date) - day);
@@ -353,7 +353,7 @@ export function Import() {
       const { base, fee, note } = amounts(it, r);
       if (fee && !+feeCat) return setErr('Choose a category for the fees.');
       const common = {
-        id: null, date: localDate(it.time), time: it.dayOnly || !it.time ? null : timeOf(new Date(it.time)), transfer_amount_cents: null, payment: 'None', info: it.ref,
+        id: null, date: gmtDate(it.time), time: it.dayOnly || !it.time ? null : timeOf(new Date(it.time)), transfer_amount_cents: null, payment: 'None', info: it.ref,
         memo: r.memo.trim(), tags: [], splits: [],
       };
       if (kind === 'x') {
@@ -462,7 +462,7 @@ export function Import() {
                       return (
                         <tr key={it.key} style={{ opacity: dim ? 0.5 : 1 }}>
                           <td><input type="checkbox" checked={r.include && !off} disabled={off} onChange={e => set(it.key, { include: e.target.checked })} /></td>
-                          <td className="small" style={{ whiteSpace: 'nowrap' }}>{it.time ? localDate(it.time) : '?'}</td>
+                          <td className="small" style={{ whiteSpace: 'nowrap' }}>{it.time ? gmtDate(it.time) : '?'}</td>
                           <td className="small">
                             {it.from
                               ? <span className="mono" title={it.label}>{it.dir === 'in' ? '← ' : '→ '}{short(it.label)}</span>

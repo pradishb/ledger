@@ -14,8 +14,8 @@ export const ACCOUNT_TYPES = ['bank', 'cash', 'credit', 'asset', 'liability'];
 
 export const toCents = n => Math.round(Number(n) * 100);
 export const fromCents = c => (c == null ? null : Math.round(Number(c)) / 100);
-/** Today's date where the user is (LEDGER_TZ, default Asia/Kathmandu). */
-export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: process.env.LEDGER_TZ || 'Asia/Kathmandu' });
+/** Today's date in GMT, like every date and time in the ledger. */
+export const today = () => new Date().toISOString().slice(0, 10);
 
 export function check(res) {
   if (res.error) {

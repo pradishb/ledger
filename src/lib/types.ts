@@ -44,8 +44,9 @@ export interface Split {
 
 export interface Txn {
   id: number;
+  /** GMT day, so totals and charts are the same wherever they're opened. */
   date: string;
-  /** Local time of day, "HH:MM"; null when it isn't known. */
+  /** GMT time of day, "HH:MM"; null when it isn't known (then `date` is the day the source gave). */
   time: string | null;
   acc: number;
   /** Destination account for transfers, else 0. */
