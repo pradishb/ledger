@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { useLedger } from '../data/context';
 import { api, useLedgerMutation } from '../data/api';
 import { Bar, Chevron, Dot, Header, Money, Panel, RangePicker, Seg, useOpenGroups, useRange } from '../components/common';
+import { MissingCategories, missingCategory } from '../components/MissingCategories';
 import { ChartIE, SizedBox } from '../components/Charts';
 import { accountGroups, balColor, expectedTotal, flows, sumType, type GroupBy } from '../lib/ledger';
 import { autoUnit, buckets, longDate, rangeDates, rangeName, unitFits, UNIT_NAME, UNITS, type Unit } from '../lib/dates';
@@ -101,6 +102,9 @@ export function Overview() {
     return base ? Math.round((Math.abs(b) / base) * 100) : 0;
   };
 
+  const missing = missingCategory(data.txns, idx).length;
+  const [asking, setAsking] = useState(false);
+
   const needsSetup = !data.accounts.length || !data.cats.length;
 
   return (
@@ -128,6 +132,15 @@ export function Overview() {
               )}
             </div>
           )}
+
+          {missing > 0 && data.cats.length > 0 && (
+            <button type="button" className="missing-cats" onClick={() => setAsking(true)}>
+              <span className="n">{missing}</span>
+              <span className="grow">{missing === 1 ? 'transaction needs' : 'transactions need'} a category</span>
+              <span className="go">Sort {missing === 1 ? 'it' : 'them'} out<Chevron open={false} /></span>
+            </button>
+          )}
+          {asking && <MissingCategories onClose={() => setAsking(false)} />}
 
           <div className="toolbar"><RangePicker compact value={range} onChange={setRange} /></div>
 

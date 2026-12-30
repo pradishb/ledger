@@ -73,6 +73,13 @@ for (let n = DAYS; n >= 0; n--) {
 }
 txns.push({ id: id++, date: day(60), time: null, acc: 1, xfer: 2, amount: -6100000, xamt: 50000, pay: 'Bank transfer', info: '', payee: 0, cat: 0, memo: 'To USD', tags: [], splits: null });
 
+// Card payments, some still without a category, for the Overview's missing categories.
+for (const [n, cat, amount, memo] of [
+  [40, 2, -1200, 'BALI RESTO UBUD GIANYAR ID · IDR 210,000'], [33, 1, -900, 'NUSA MART KLUNGKUNG ID · IDR 160,000'],
+  [21, 2, -800, 'PENIDA CAFE KLUNGKUNG ID · IDR 140,000'], [2, 0, -1426, 'SAGI RESTO NUSA PENIDA KLUNGKUNG KAB ID · IDR 260,590'],
+  [2, 0, -1426, 'SAGI RESTO NUSA PENIDA KLUNGKUNG KAB ID · IDR 260,590'], [1, 0, -5000, 'QWERTY 1234'],
+] as const) txns.push({ id: id++, date: day(n), time: '06:51', acc: 2, xfer: 0, amount, xamt: null, pay: 'None', info: '', payee: 0, cat, memo, tags: [], splits: null });
+
 const data: LedgerData = { accounts, cats, payees, txns };
 
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
